@@ -706,22 +706,34 @@ async def _get_tg_bot_username() -> str:
 
 async def _get_max_bot_link_id() -> str:
     global _cached_max_bot_link_id
-    if _cached_max_bot_link_id is not None:
+    if _cached_max_bot_link_id:
         return _cached_max_bot_link_id
+    # A failed /me lookup must not poison the cache or produce id_bot links.
+    _cached_max_bot_link_id = None
     from ..services.max_api import get_max_api
     max_api = get_max_api()
     if not max_api:
-        return ""
+        raise HTTPException(status_code=503, detail="MAX бот недоступен. Повторите попытку позже.")
     try:
         me = await max_api.get_me()
-        username = me.get("data", {}).get("username", "")
-        if username.startswith("id") and username.endswith("_bot"):
-            _cached_max_bot_link_id = username[2:-4]
-        if not _cached_max_bot_link_id:
-            _cached_max_bot_link_id = str(me.get("data", {}).get("user_id", ""))
-    except Exception:
-        return ""
-    return _cached_max_bot_link_id or ""
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Не удалось получить адрес MAX бота. Повторите попытку позже.") from exc
+    data = me.get("data") if isinstance(me, dict) and me.get("success") else None
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=503, detail="Не удалось получить адрес MAX бота. Повторите попытку позже.")
+    import re
+    username = data.get("username")
+    match = re.fullmatch(r"id([0-9]+(?:_[0-9]+)?)_bot", username) if isinstance(username, str) else None
+    if match:
+        # Keep the full public ID, including a bot suffix such as _3.
+        bot_link_id = match.group(1)
+    else:
+        user_id = data.get("user_id")
+        bot_link_id = str(user_id) if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else ""
+        if not re.fullmatch(r"[0-9]+", bot_link_id) or int(bot_link_id) <= 0:
+            raise HTTPException(status_code=503, detail="MAX не вернул адрес бота. Повторите попытку позже.")
+    _cached_max_bot_link_id = bot_link_id
+    return bot_link_id
 
 
 async def _resolve_buttons(inline_buttons_json, channel, post_id=None, post_type="pin"):
@@ -823,6 +835,8 @@ async def _resolve_buttons(inline_buttons_json, channel, post_id=None, post_type
                     deep_url = f"https://t.me/{bot_username}?startapp=poll_{poll['id']}" if bot_username else ""
                     if deep_url:
                         resolved.append({"text": btn_text, "type": "url", "url": deep_url})
+        elif btn_type == "callback" and btn.get("payload"):
+            resolved.append(btn)
         elif btn.get("url"):
             resolved.append(btn)
 

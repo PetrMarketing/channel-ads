@@ -10,6 +10,8 @@
     python3 /app/backend-python/scripts/refresh_post_buttons.py --type=comments
 """
 import asyncio
+import argparse
+import json
 import sys
 import os
 
@@ -22,27 +24,33 @@ from app.services.post_button_refresh import refresh_post_buttons  # noqa: E402
 
 
 async def main():
-    filter_type = None
-    for arg in sys.argv[1:]:
-        if arg.startswith("--type="):
-            filter_type = arg.split("=", 1)[1]  # comments | poll | both
+    parser = argparse.ArgumentParser(description="Refresh existing post keyboards, preserving media")
+    parser.add_argument("--type", choices=["comments", "poll", "lead_magnet", "all"], default="all")
+    parser.add_argument("--platform", choices=["max", "telegram"])
+    parser.add_argument("--dry-run", action="store_true", help="List targets without editing messages")
+    args = parser.parse_args()
+    filter_type = args.type
 
     await init_database()
     init_max_api()  # без него edit_message молча провалится
 
     # Кандидаты — все опубликованные посты с inline_buttons
     posts = await fetch_all("""
-        SELECT id, inline_buttons FROM content_posts
-        WHERE status = 'published'
-          AND telegram_message_id IS NOT NULL
-          AND inline_buttons IS NOT NULL
-    """)
+        SELECT cp.id, cp.inline_buttons FROM content_posts cp
+        JOIN channels c ON c.id = cp.channel_id
+        WHERE cp.status = 'published'
+          AND cp.telegram_message_id IS NOT NULL
+          AND cp.inline_buttons IS NOT NULL
+          AND ($1::text IS NULL OR c.platform = $1)
+    """, args.platform)
     pins = await fetch_all("""
-        SELECT id, inline_buttons FROM pin_posts
-        WHERE status = 'pinned'
-          AND telegram_message_id IS NOT NULL
-          AND inline_buttons IS NOT NULL
-    """)
+        SELECT pp.id, pp.inline_buttons FROM pin_posts pp
+        JOIN channels c ON c.id = pp.channel_id
+        WHERE pp.status = 'pinned'
+          AND pp.telegram_message_id IS NOT NULL
+          AND pp.inline_buttons IS NOT NULL
+          AND ($1::text IS NULL OR c.platform = $1)
+    """, args.platform)
 
     targets = []
     for p in posts:
@@ -55,28 +63,36 @@ async def main():
             targets.append(("pin", p["id"]))
 
     print(f"Refreshing {len(targets)} posts (filter={filter_type or 'all'})")
+    if args.dry_run:
+        for post_type, post_id in targets:
+            print(f"{post_type}/{post_id}")
+        return
     success = failed = 0
     for post_type, post_id in targets:
         try:
-            await refresh_post_buttons(post_type, post_id)
-            success += 1
+            if await refresh_post_buttons(post_type, post_id):
+                success += 1
+            else:
+                failed += 1
         except Exception as e:
             print(f"[{post_type}/{post_id}] failed: {e}")
             failed += 1
         await asyncio.sleep(0.15)  # rate-limit для MAX API
 
     print(f"Done. success={success} failed={failed}")
+    if failed:
+        raise SystemExit(1)
 
 
 def _wants(inline_buttons: str, filter_type: str | None) -> bool:
-    if filter_type == "comments":
-        return '"type":"comments"' in inline_buttons or '"type": "comments"' in inline_buttons
-    if filter_type == "poll":
-        return '"type":"poll"' in inline_buttons or '"type": "poll"' in inline_buttons
-    return ('"type":"comments"' in inline_buttons
-            or '"type": "comments"' in inline_buttons
-            or '"type":"poll"' in inline_buttons
-            or '"type": "poll"' in inline_buttons)
+    try:
+        buttons = json.loads(inline_buttons) if isinstance(inline_buttons, str) else inline_buttons
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(buttons, list):
+        return False
+    wanted = {filter_type} if filter_type and filter_type != "all" else {"comments", "poll", "lead_magnet", "callback", "stream"}
+    return any(isinstance(b, dict) and b.get("type") in wanted for b in buttons)
 
 
 if __name__ == "__main__":

@@ -49,9 +49,9 @@ class MaxApi:
                             print(f"[MAX API] attachment.not.ready → wait {wait}s (attempt {attempt+1}/6)")
                             await _aio.sleep(wait)
                             continue
-                        if resp.status >= 400:
+                        if resp.status >= 400 or (isinstance(data, dict) and data.get("success") is False):
                             print(f"[MAX API] Error {resp.status} {endpoint}: {data}")
-                            return {"success": False, "error": data.get("message", str(data))}
+                            return {"success": False, "error": data.get("message") or data.get("error") or data.get("code") or str(data), "code": data.get("code")} if isinstance(data, dict) else {"success": False, "error": str(data)}
                         return {"success": True, "data": data}
             except Exception as e:
                 print(f"[MAX API] Request failed {method} {endpoint}: {e}")

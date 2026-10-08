@@ -5,7 +5,21 @@ from typing import Optional
 from ..database import fetch_all, fetch_one
 
 
-async def refresh_post_buttons(post_type: str, post_id: int) -> None:
+async def refresh_post_buttons(post_type: str, post_id: int) -> bool:
+    """Retry temporary API failures without reposting or duplicating comments."""
+    import asyncio
+    for attempt in range(3):
+        try:
+            await _refresh_post_buttons_once(post_type, post_id)
+            return True
+        except Exception as exc:
+            print(f"[post_button_refresh] {post_type}/{post_id} attempt {attempt + 1}: {exc}")
+            if attempt < 2:
+                await asyncio.sleep(2 ** attempt)
+    return False
+
+
+async def _refresh_post_buttons_once(post_type: str, post_id: int) -> None:
     """Заново рендерит inline-кнопки для одного поста в канале.
     Не трогает текст/файлы — только attachments с кнопками.
 
@@ -65,8 +79,8 @@ async def refresh_post_buttons(post_type: str, post_id: int) -> None:
             )
         else:
             await _edit_tg(channel, post["telegram_message_id"], resolved)
-    except Exception as e:
-        print(f"[post_button_refresh] {post_type}/{post_id}: {e}")
+    except Exception:
+        raise
 
 
 async def _edit_max(message_id, text, inline_buttons_json,
@@ -77,7 +91,7 @@ async def _edit_max(message_id, text, inline_buttons_json,
     from .messenger import build_max_inline_buttons, html_to_max_markdown
     max_api = get_max_api()
     if not max_api:
-        return
+        raise RuntimeError("MAX бот недоступен")
     max_buttons = build_max_inline_buttons(inline_buttons_json)
     max_text = html_to_max_markdown(text or "")
     # Собираем attachments с файлами чтобы не потерять их при PUT /messages —
@@ -92,6 +106,8 @@ async def _edit_max(message_id, text, inline_buttons_json,
     elif max_file_token:
         attachments = [{"type": att_type, "payload": {"token": max_file_token}}]
     r = await max_api.edit_message(str(message_id), max_text, attachments=attachments, buttons=max_buttons)
+    if not r.get("success"):
+        raise RuntimeError(f"MAX edit rejected: {r.get('error') or r.get('code') or 'unknown error'}")
     print(f"[post_button_refresh] edit MAX msg {message_id}: {r.get('success', False)} (attachments={len(attachments or [])})")
 
 

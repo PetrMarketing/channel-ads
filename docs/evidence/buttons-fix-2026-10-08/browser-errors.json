@@ -1,0 +1,16 @@
+[
+  {
+    "device": "desktop",
+    "errorDisplayed": true,
+    "textPreserved": true,
+    "historyUnchanged": true,
+    "actualPostSent": false
+  },
+  {
+    "device": "mobile",
+    "errorDisplayed": true,
+    "textPreserved": true,
+    "historyUnchanged": true,
+    "actualPostSent": false
+  }
+]

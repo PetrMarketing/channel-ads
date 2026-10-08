@@ -72,6 +72,15 @@ def verify_max_webapp(init_data: str) -> Optional[Dict[str, Any]]:
     if not bot_token or not init_data:
         return None
     parsed = parse_qs(init_data)
+    if any(len(values) != 1 for values in parsed.values()):
+        return None
+    import time
+    try:
+        age = time.time() - int(parsed.get("auth_date", [""])[0])
+        if age < -60 or age > 86400:
+            return None
+    except (ValueError, TypeError):
+        return None
     received_hash = parsed.get("hash", [None])[0]
     if not received_hash:
         return None
@@ -90,7 +99,8 @@ def verify_max_webapp(init_data: str) -> Optional[Dict[str, Any]]:
     if not user_str:
         return None
     try:
-        return json.loads(unquote(user_str))
+        user = json.loads(user_str)
+        return user if isinstance(user, dict) and (user.get("id") or user.get("user_id")) else None
     except (json.JSONDecodeError, TypeError):
         return None
 

@@ -1,0 +1,62 @@
+[
+  {
+    "device": "desktop",
+    "realPost": 2,
+    "lateSignedIdentity": false,
+    "dialogs": [],
+    "errors": [],
+    "overflow": false,
+    "reply": true
+  },
+  {
+    "device": "desktop",
+    "path": "/miniapp/comments_content_72",
+    "finalUrl": "https://itcakes.ru/miniapp/comments_content_72",
+    "render": true,
+    "overflow": false
+  },
+  {
+    "device": "desktop",
+    "path": "/miniapp?WebAppStartParam=poll_2",
+    "finalUrl": "https://itcakes.ru/polls-app/poll_2",
+    "render": true,
+    "overflow": false
+  },
+  {
+    "device": "desktop",
+    "path": "/lm/PnOFSIFn27",
+    "finalUrl": "https://itcakes.ru/lm/PnOFSIFn27",
+    "render": true,
+    "overflow": false
+  },
+  {
+    "device": "mobile",
+    "realPost": 2,
+    "lateSignedIdentity": true,
+    "dialogs": [],
+    "errors": [],
+    "overflow": false,
+    "reply": true
+  },
+  {
+    "device": "mobile",
+    "path": "/miniapp/comments_content_72",
+    "finalUrl": "https://itcakes.ru/miniapp/comments_content_72",
+    "render": true,
+    "overflow": false
+  },
+  {
+    "device": "mobile",
+    "path": "/miniapp?WebAppStartParam=poll_2",
+    "finalUrl": "https://itcakes.ru/polls-app/poll_2",
+    "render": true,
+    "overflow": false
+  },
+  {
+    "device": "mobile",
+    "path": "/lm/PnOFSIFn27",
+    "finalUrl": "https://itcakes.ru/lm/PnOFSIFn27",
+    "render": true,
+    "overflow": false
+  }
+]

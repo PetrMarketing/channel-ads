@@ -1347,12 +1347,22 @@ async function sendComment() {{
   const input = document.getElementById('comment-input');
   const text = (input.value || '').trim();
   if (!text) return;
-  input.value = '';
-  await fetch(COMMENTS_API + '/stream/' + STREAM_ID, {{
-    method: 'POST', headers: {{'Content-Type':'application/json'}},
-    body: JSON.stringify({{ user_name: userName || 'Аноним', max_user_id: uid, comment_text: text }}),
-  }});
-  await loadComments();
+  const bridge = window.WebApp;
+  const signedData = (bridge && bridge.initData) || new URLSearchParams(location.hash.slice(1)).get('WebAppData') || '';
+  if (bridge && bridge.initDataUnsafe && bridge.initDataUnsafe.user && !signedData) {{
+    alert('Не удалось подтвердить профиль MAX. Откройте эфир заново из MAX.');
+    return;
+  }}
+  try {{
+    const r = await fetch(COMMENTS_API + '/stream/' + STREAM_ID, {{
+      method: 'POST', headers: {{'Content-Type':'application/json'}},
+      body: JSON.stringify({{ initData: signedData, comment_text: text }}),
+    }});
+    const d = await r.json();
+    if (!d.success) {{ alert(d.detail || d.error || 'Не удалось отправить комментарий'); return; }}
+    input.value = '';
+    await loadComments();
+  }} catch(e) {{ alert('Не удалось отправить комментарий: ' + e.message); }}
 }}
 
 async function render() {{
@@ -1839,7 +1849,20 @@ async function send() {{
   if (!text) return;
   btn.disabled = true;
   try {{
-    const payload = {{comment_text: text, user_name: userName, max_user_id: maxUserId, user_avatar: userPhoto}};
+    const bridge = window.WebApp;
+    const u = bridge && bridge.initDataUnsafe && bridge.initDataUnsafe.user;
+    if (u) {{
+      userName = ((u.first_name || '') + ' ' + (u.last_name || '')).trim();
+      maxUserId = String(u.user_id || u.id || '');
+      userPhoto = u.avatar_url || u.photo_url || '';
+    }}
+    const signedData = (bridge && bridge.initData) || new URLSearchParams(location.hash.slice(1)).get('WebAppData') || '';
+    if (maxUserId && !signedData) {{
+      alert('Не удалось подтвердить профиль MAX. Закройте и заново откройте комментарии через кнопку в канале.');
+      btn.disabled = false;
+      return;
+    }}
+    const payload = {{comment_text: text, initData: signedData}};
     if (replyToId) payload.parent_id = replyToId;
     const r = await fetch(API + '/' + _pt + '/' + _pi, {{
       method: 'POST',
@@ -1855,7 +1878,7 @@ async function send() {{
       if (d2.success) render(d2.comments || []);
       window.scrollTo(0, document.body.scrollHeight);
     }} else {{
-      alert(data.detail || 'Ошибка');
+      alert(data.detail || data.error || 'Ошибка');
     }}
   }} catch(e) {{ alert('Ошибка: ' + e.message); }}
   finally {{ btn.disabled = false; }}

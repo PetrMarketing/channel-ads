@@ -1,0 +1,17 @@
+[
+  {
+    "test": "forged test",
+    "status": 401,
+    "detail": null
+  },
+  {
+    "test": "invalid signature",
+    "status": 401,
+    "detail": null
+  },
+  {
+    "test": "foreign reply",
+    "status": 400,
+    "detail": null
+  }
+]

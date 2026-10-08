@@ -180,9 +180,17 @@ async def public_get_comments(post_type: str, post_id: int):
 async def public_add_comment(post_type: str, post_id: int, request: Request):
     """Add a comment from miniapp user."""
     body = await request.json()
-    user_name = body.get("user_name", "").strip()
-    max_user_id = body.get("max_user_id", "")
-    user_avatar = body.get("user_avatar", "")
+    from ..middleware.auth import verify_max_webapp
+    init_data = body.get("initData") or ""
+    verified = verify_max_webapp(init_data) if isinstance(init_data, str) and init_data else None
+    if init_data and not verified:
+        raise HTTPException(401, "Профиль MAX не подтверждён. Откройте комментарии заново из MAX.")
+    if not verified and body.get("max_user_id"):
+        raise HTTPException(401, "Требуется подтверждённый профиль MAX")
+    # Direct web visitors remain anonymous; client-supplied identity is never trusted.
+    max_user_id = str(verified.get("id") or verified.get("user_id") or "") if verified else ""
+    user_name = " ".join(str(verified.get(k) or "") for k in ("first_name", "last_name")).strip() if verified else "Аноним"
+    user_avatar = (verified.get("photo_url") or verified.get("avatar_url") or "") if verified else ""
     text = body.get("comment_text", "").strip()
     if not text:
         raise HTTPException(400, "Введите текст комментария")
@@ -229,8 +237,17 @@ async def public_add_comment(post_type: str, post_id: int, request: Request):
     parent_id = body.get("parent_id")
     reply_to_name = ""
     if parent_id:
-        parent = await fetch_one("SELECT user_name FROM post_comments WHERE id = $1", int(parent_id))
-        reply_to_name = parent.get("user_name", "") if parent else ""
+        try:
+            parent_id = int(parent_id)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Некорректный родительский комментарий")
+        parent = await fetch_one(
+            "SELECT user_name FROM post_comments WHERE id = $1 AND post_type = $2 AND post_id = $3 AND channel_id = $4",
+            parent_id, post_type, post_id, post["channel_id"],
+        )
+        if not parent:
+            raise HTTPException(400, "Родительский комментарий не найден в этом посте")
+        reply_to_name = parent.get("user_name", "")
 
     cid = await execute_returning_id(
         """INSERT INTO post_comments (channel_id, post_type, post_id, max_user_id, user_name, user_avatar, comment_text, parent_id, reply_to_name)

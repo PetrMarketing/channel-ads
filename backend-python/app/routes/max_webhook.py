@@ -140,19 +140,6 @@ async def handle_lead_magnet(max_api, chat_id: str, max_user_id: str, username: 
                 buttons=btns)
             return
 
-    existing = await fetch_one("SELECT id FROM leads WHERE lead_magnet_id = $1 AND max_user_id = $2", lm["id"], max_user_id)
-    if existing:
-        lead_id = existing["id"]
-    else:
-        lead_id = await execute_returning_id(
-            "INSERT INTO leads (lead_magnet_id, telegram_id, max_user_id, username, first_name, platform) VALUES ($1, NULL, $2, $3, $4, 'max') ON CONFLICT DO NOTHING RETURNING id",
-            lm["id"], max_user_id, username, first_name,
-        )
-    # Always schedule funnel (reschedules from now, cancels old pending)
-    if lead_id:
-        from ..services.funnel_processor import schedule_funnel_for_lead
-        await schedule_funnel_for_lead(lead_id, lm["id"], max_user_id=max_user_id, platform="max")
-
     from ..services.messenger import html_to_max_markdown, sanitize_html_for_telegram
     text = html_to_max_markdown(sanitize_html_for_telegram(lm.get("message_text") or f'📎 Ваш материал: "{lm.get("title", "")}"'))
 
@@ -221,6 +208,11 @@ async def handle_lead_magnet(max_api, chat_id: str, max_user_id: str, username: 
                     import os
                     os.unlink(tmp_path)
 
+    if (file_path or file_data or cached_token) and not attachments:
+        await _send_to_chat(max_api, chat_id,
+            "⚠️ Не удалось подготовить файл. Нажмите кнопку получения материала ещё раз позже.")
+        return
+
     # Build "back to channel" button if enabled
     back_buttons = None
     if lm.get("show_back_button", True) and lm.get("max_chat_id"):
@@ -250,6 +242,7 @@ async def handle_lead_magnet(max_api, chat_id: str, max_user_id: str, username: 
             if file_path or file_data:
                 from ..services.file_storage import ensure_file
                 upload_path = ensure_file(file_path, file_data)
+                retry_tmp_path = None
                 if not upload_path and file_data:
                     import tempfile, os as _os
                     ext = _os.path.splitext(file_path)[1] if file_path else ""
@@ -259,6 +252,7 @@ async def handle_lead_magnet(max_api, chat_id: str, max_user_id: str, username: 
                         raw = file_data if isinstance(file_data, (bytes, bytearray, memoryview)) else bytes(file_data)
                         tmp.write(raw)
                         upload_path = tmp.name
+                        retry_tmp_path = tmp.name
                 if upload_path:
                     try:
                         u = await max_api.upload_file(upload_path, file_type or "document")
@@ -272,14 +266,38 @@ async def handle_lead_magnet(max_api, chat_id: str, max_user_id: str, username: 
                                 await execute("UPDATE lead_magnets SET max_file_token = $1 WHERE id = $2", new_token, lm["id"])
                     except Exception as e:
                         print(f"[MAX Bot] LM #{lm['id']} retry upload failed: {e}")
+                    finally:
+                        if retry_tmp_path:
+                            import os
+                            os.unlink(retry_tmp_path)
             if attachments2:
-                await _send_to_chat(max_api, chat_id, text, attachments=attachments2, buttons=back_buttons)
+                send_result = await _send_to_chat(max_api, chat_id, text, attachments=attachments2, buttons=back_buttons)
             else:
-                await _send_to_chat(max_api, chat_id, text or "⚠️ Не удалось прикрепить файл — попробуйте позже.", buttons=back_buttons)
+                await _send_to_chat(max_api, chat_id, "⚠️ Не удалось прикрепить файл. Повторите получение позже.", buttons=back_buttons)
+                return
     elif text:
-        await _send_to_chat(max_api, chat_id, text, buttons=back_buttons)
+        send_result = await _send_to_chat(max_api, chat_id, text, buttons=back_buttons)
     else:
         await _send_to_chat(max_api, chat_id, "Материал пока не загружен. Попробуйте позже.")
+        return
+
+    if not isinstance(send_result, dict) or not send_result.get("success"):
+        return
+
+    existing = await fetch_one("SELECT id FROM leads WHERE lead_magnet_id = $1 AND max_user_id = $2", lm["id"], max_user_id)
+    if existing:
+        lead_id = existing["id"]
+    else:
+        lead_id = await execute_returning_id(
+            "INSERT INTO leads (lead_magnet_id, telegram_id, max_user_id, username, first_name, platform) VALUES ($1, NULL, $2, $3, $4, 'max') ON CONFLICT DO NOTHING RETURNING id",
+            lm["id"], max_user_id, username, first_name,
+        )
+    # Repeated downloads must not erase sent steps or restart the funnel.
+    if lead_id and not existing:
+        from ..services.funnel_processor import schedule_funnel_for_lead
+        await schedule_funnel_for_lead(lead_id, lm["id"], max_user_id=max_user_id, platform="max")
+
+
 
 
 # ---- Giveaway participation ----
