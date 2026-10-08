@@ -573,7 +573,8 @@ async def publish_pin(tc: str, pin_id: int, user: Dict[str, Any] = Depends(get_c
     file_path = ensure_file(pin.get("file_path"), pin.get("file_data"))
 
     # Resolve lead_magnet buttons to deep links
-    inline_buttons = pin.get("inline_buttons")
+    from ..services.post_button_refresh import stored_buttons
+    inline_buttons = stored_buttons(pin)
     if inline_buttons:
         inline_buttons = await _resolve_buttons(inline_buttons, channel, post_id=pin_id, post_type="pin")
 
@@ -750,6 +751,9 @@ async def _resolve_buttons(inline_buttons_json, channel, post_id=None, post_type
     is_max = channel.get("platform") == "max"
     for btn in buttons:
         btn_type = btn.get("type", "url")
+        # Historical UI saved the comments preset as a URL with an empty href.
+        if post_id and btn_type in ("url", "link") and not btn.get("url") and str(btn.get("text", "")).strip().casefold() == "комментарии":
+            btn_type = "comments"
         if btn_type == "lead_magnet" and btn.get("lead_magnet_id"):
             lm = await fetch_one("SELECT code FROM lead_magnets WHERE id = $1", int(btn["lead_magnet_id"]))
             if lm:

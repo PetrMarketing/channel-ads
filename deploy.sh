@@ -30,4 +30,7 @@ echo "==> Проверка хелсчека..."
 curl --fail --silent --show-error --noproxy '*' http://127.0.0.1:8010/health
 echo
 
+echo "==> Восстановление ранее опубликованных MAX-кнопок из базы и проверка в MAX..."
+docker-compose exec -T app python /app/backend-python/scripts/refresh_post_buttons.py --platform=max --type=all
+
 echo "==> Готово. Логи: docker-compose logs -f --tail=100 app"

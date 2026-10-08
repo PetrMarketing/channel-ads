@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.database import init_database, fetch_all  # noqa: E402
 from app.services.max_api import init_max_api  # noqa: E402
-from app.services.post_button_refresh import refresh_post_buttons  # noqa: E402
+from app.services.post_button_refresh import refresh_post_buttons, stored_buttons  # noqa: E402
 
 
 async def main():
@@ -44,21 +44,27 @@ async def main():
           AND ($1::text IS NULL OR c.platform = $1)
     """, args.platform)
     pins = await fetch_all("""
-        SELECT pp.id, pp.inline_buttons FROM pin_posts pp
+        SELECT pp.id, pp.inline_buttons, pp.lead_magnet_id, pp.lm_button_text FROM pin_posts pp
         JOIN channels c ON c.id = pp.channel_id
-        WHERE pp.status = 'pinned'
+        WHERE pp.status IN ('published', 'pinned')
           AND pp.telegram_message_id IS NOT NULL
-          AND pp.inline_buttons IS NOT NULL
+          AND (pp.inline_buttons IS NOT NULL OR pp.lead_magnet_id IS NOT NULL)
           AND ($1::text IS NULL OR c.platform = $1)
     """, args.platform)
 
     targets = []
     for p in posts:
-        ib = p.get("inline_buttons") or ""
+        try:
+            ib = stored_buttons(p)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid stored buttons in post {p['id']}") from None
         if _wants(ib, filter_type):
             targets.append(("content", p["id"]))
     for p in pins:
-        ib = p.get("inline_buttons") or ""
+        try:
+            ib = stored_buttons(p)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid stored buttons in post {p['id']}") from None
         if _wants(ib, filter_type):
             targets.append(("pin", p["id"]))
 
@@ -70,14 +76,14 @@ async def main():
     success = failed = 0
     for post_type, post_id in targets:
         try:
-            if await refresh_post_buttons(post_type, post_id):
+            if await refresh_post_buttons(post_type, post_id, verify=True):
                 success += 1
             else:
                 failed += 1
         except Exception as e:
             print(f"[{post_type}/{post_id}] failed: {e}")
             failed += 1
-        await asyncio.sleep(0.15)  # rate-limit для MAX API
+        await asyncio.sleep(0.6)  # rate-limit для MAX API
 
     print(f"Done. success={success} failed={failed}")
     if failed:
@@ -91,7 +97,9 @@ def _wants(inline_buttons: str, filter_type: str | None) -> bool:
         return False
     if not isinstance(buttons, list):
         return False
-    wanted = {filter_type} if filter_type and filter_type != "all" else {"comments", "poll", "lead_magnet", "callback", "stream"}
+    if not filter_type or filter_type == "all":
+        return bool(buttons)
+    wanted = {filter_type}
     return any(isinstance(b, dict) and b.get("type") in wanted for b in buttons)
 
 

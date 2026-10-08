@@ -1,0 +1,74 @@
+[
+  {
+    "device": "desktop",
+    "path": "/comments-app/comments_pin_19",
+    "url": "https://itcakes.ru/comments-app/comments_pin_19",
+    "width": 1440,
+    "scrollWidth": 1440,
+    "compose": true,
+    "options": 0,
+    "cta": false,
+    "bodyText": "Комментарии\n\nТЕСТОВЫЙ ДЛЯ СЕРВИСА 2\n\nПока нет комментариев. Будьте первым!\n→",
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "path": "/miniapp?WebAppStartParam=poll_2",
+    "url": "https://itcakes.ru/polls-app/poll_2",
+    "width": 1440,
+    "scrollWidth": 1440,
+    "compose": false,
+    "options": 2,
+    "cta": false,
+    "bodyText": "ТЕСТОВЫЙ ДЛЯ СЕРВИСА 2\n📊 опрос\n6 голосов · анонимно\n1\n2\nТапните на вариант, чтобы проголосовать\nMAX Маркетинг · ПКРеклама",
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "path": "/lm/PnOFSIFn27",
+    "url": "https://itcakes.ru/lm/PnOFSIFn27",
+    "width": 1440,
+    "scrollWidth": 1440,
+    "compose": false,
+    "options": 0,
+    "cta": true,
+    "bodyText": "Лид магнит забирай сук\nвот такая вот петрушка\nПолучить бесплатно\n\nНажмите кнопку — бот проверит подписку на канал и выдаст материал",
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "path": "/comments-app/comments_pin_19",
+    "url": "https://itcakes.ru/comments-app/comments_pin_19",
+    "width": 390,
+    "scrollWidth": 390,
+    "compose": true,
+    "options": 0,
+    "cta": false,
+    "bodyText": "Комментарии\n\nТЕСТОВЫЙ ДЛЯ СЕРВИСА 2\n\nПока нет комментариев. Будьте первым!\n→",
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "path": "/miniapp?WebAppStartParam=poll_2",
+    "url": "https://itcakes.ru/polls-app/poll_2",
+    "width": 390,
+    "scrollWidth": 390,
+    "compose": false,
+    "options": 2,
+    "cta": false,
+    "bodyText": "ТЕСТОВЫЙ ДЛЯ СЕРВИСА 2\n📊 опрос\n6 голосов · анонимно\n1\n2\nТапните на вариант, чтобы проголосовать\nMAX Маркетинг · ПКРеклама",
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "path": "/lm/PnOFSIFn27",
+    "url": "https://itcakes.ru/lm/PnOFSIFn27",
+    "width": 390,
+    "scrollWidth": 390,
+    "compose": false,
+    "options": 0,
+    "cta": true,
+    "bodyText": "Лид магнит забирай сук\nвот такая вот петрушка\nПолучить бесплатно\n\nНажмите кнопку — бот проверит подписку на канал и выдаст материал",
+    "errors": []
+  }
+]
