@@ -20,12 +20,16 @@ class AdminApiService {
       return null;
     }
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || data.error || 'Request failed');
+    if (!res.ok) {
+      const error = new Error(data.detail || data.error || 'Request failed');
+      error.status = res.status;
+      throw error;
+    }
     return data;
   }
 
   get(url) { return this.request(url); }
-  post(url, body) { return this.request(url, { method: 'POST', body: JSON.stringify(body) }); }
+  post(url, body, options = {}) { return this.request(url, { ...options, method: 'POST', body: JSON.stringify(body) }); }
   put(url, body) { return this.request(url, { method: 'PUT', body: JSON.stringify(body) }); }
   delete(url, body) {
     const opts = { method: 'DELETE' };

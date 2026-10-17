@@ -1,0 +1,525 @@
+{
+  "mode": "local_compiled_ui_mock_api",
+  "checks": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "case": "applied reload resumes lead magnet survey",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "case": "paid lead magnet preview restored",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "case": "purchase page reads current balance without payment",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "case": "legacy widget reload reads persisted task without resubmitting",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "case": "completed history opens saved result and unconfirmed publication note",
+      "passed": true,
+      "page_errors": []
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "case": "applied reload resumes lead magnet survey",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "case": "paid lead magnet preview restored",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "case": "purchase page reads current balance without payment",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "case": "legacy widget reload reads persisted task without resubmitting",
+      "passed": true
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "case": "completed history opens saved result and unconfirmed publication note",
+      "passed": true,
+      "page_errors": []
+    }
+  ],
+  "layouts": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "layout": {
+        "width": 1440,
+        "clientWidth": 1434,
+        "visualWidth": 1434,
+        "mobile": false,
+        "scrollWidth": 1434,
+        "sidebar": "sidebar  ",
+        "rect": {
+          "x": 0,
+          "y": 70,
+          "width": 240,
+          "height": 930,
+          "top": 70,
+          "right": 240,
+          "bottom": 1000,
+          "left": 0
+        },
+        "transform": "none"
+      }
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "layout": {
+        "width": 390,
+        "clientWidth": 390,
+        "visualWidth": 390,
+        "mobile": true,
+        "scrollWidth": 390,
+        "sidebar": "sidebar  ",
+        "rect": {
+          "x": -280,
+          "y": 0,
+          "width": 280,
+          "height": 844,
+          "top": 0,
+          "right": 0,
+          "bottom": 844,
+          "left": -280
+        },
+        "transform": "matrix(1, 0, 0, 1, -280, 0)"
+      }
+    }
+  ],
+  "api_calls": [
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/billing/ai-tokens",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-assistant/1",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/sessions",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-design/token-test/session/1",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/feature-visibility/",
+      "method": "GET"
+    },
+    {
+      "path": "/billing/ai-tokens",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/achievements/notifications",
+      "method": "GET"
+    },
+    {
+      "path": "/announcements/active",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/text-overrides",
+      "method": "GET"
+    },
+    {
+      "path": "/onboarding/state",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/channels/scan",
+      "method": "POST"
+    },
+    {
+      "path": "/auth/me",
+      "method": "GET"
+    },
+    {
+      "path": "/channels",
+      "method": "GET"
+    },
+    {
+      "path": "/ai-assistant/1",
+      "method": "GET"
+    }
+  ]
+}

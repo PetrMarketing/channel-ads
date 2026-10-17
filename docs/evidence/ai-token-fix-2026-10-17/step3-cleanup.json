@@ -1,0 +1,8 @@
+{
+  "qa_runtime_stopped": true,
+  "qa_nginx_endpoint_removed": true,
+  "original_site_not_replaced": true,
+  "db_and_uploads_retained_privately": true,
+  "qa_db_snapshot_sha256": "fe1b1489dfc86aea7de3c8f31ca7eccbbd6757e3a1fc093c307d2e754eeb0dc7",
+  "snapshot_directory": "/home/project/.private/ai-token-acceptance-20261017"
+}

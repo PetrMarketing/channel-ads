@@ -350,27 +350,41 @@ async def add_tokens(user_id: int, request: Request, admin: Dict = Depends(get_c
     if tokens == 0:
         raise HTTPException(status_code=400, detail="Укажите ненулевое значение")
 
-    user = await fetch_one("SELECT id, ai_tokens FROM users WHERE id = $1", user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
-    before = int(user.get("ai_tokens") or 0)
-    new_balance = before + tokens
-    if new_balance < 0:
-        # Не уходим в минус — обрезаем
-        tokens = -before
-        new_balance = 0
-
-    await execute("UPDATE users SET ai_tokens = $1 WHERE id = $2", new_balance, user_id)
-    await execute(
-        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1, $2, $3, $4)",
-        user_id, tokens, "admin_adjust",
-        f"Админ {admin.get('username', '?')}: {reason}",
-    )
-    await log_admin_action(
-        admin, "tokens_adjust", "user", user_id,
-        {"before": before, "delta": tokens, "after": new_balance, "reason": reason},
-    )
-    return {"success": True, "before": before, "after": new_balance, "delta": tokens}
+    from uuid import uuid4
+    from ..services import ai_tokens
+    request_key = request.headers.get('Idempotency-Key') or str(uuid4())
+    key = f'admin-adjust:{admin["id"]}:{user_id}:{request_key}'
+    if len(key) > 300:
+        raise HTTPException(400, 'Слишком длинный ключ запроса')
+    payload = {'tokens': tokens, 'reason': reason}
+    async with ai_tokens.transaction() as conn:
+        await conn.execute('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', key)
+        old = await conn.fetchrow('SELECT * FROM ai_token_operations WHERE operation_key=$1', key)
+        if old:
+            result = json.loads(old['result']) if isinstance(old['result'], str) else old['result']
+            if not result or result.get('request') != payload:
+                raise HTTPException(409, 'Параметры корректировки отличаются')
+            return result['response']
+        before = await conn.fetchval('SELECT ai_tokens FROM users WHERE id=$1 FOR UPDATE', user_id)
+        if before is None:
+            raise HTTPException(404, 'Пользователь не найден')
+        description = f"Админ {admin.get('username', '?')}: {reason}"
+        if tokens > 0:
+            await ai_tokens.credit(user_id, tokens, 'admin_adjust', description, key=key, conn=conn)
+            op = await conn.fetchval('SELECT id FROM ai_token_operations WHERE operation_key=$1', key)
+        else:
+            op = await ai_tokens.charge(user_id, -tokens, 'admin_adjust', description, key=key, conn=conn)
+            await ai_tokens.succeed(op, conn=conn)
+        response = {'success': True, 'before': before, 'after': before + tokens, 'delta': tokens}
+        await conn.execute('UPDATE ai_token_operations SET result=$2::jsonb WHERE id=$1', op,
+                           json.dumps({'request': payload, 'response': response}))
+        # Accounting must roll back if the mandatory admin audit cannot be saved.
+        await conn.execute('''INSERT INTO admin_action_log
+            (admin_id,admin_username,action,target_type,target_id,payload)
+            VALUES($1,$2,'tokens_adjust','user',$3,$4::jsonb)''',
+            admin['id'], admin.get('username'), user_id,
+            json.dumps({**response, 'reason': reason, 'operation_id': str(op)}))
+        return response
 
 
 @router.get("/users/{user_id}/channels")

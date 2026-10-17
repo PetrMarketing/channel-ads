@@ -1,0 +1,11 @@
+{
+  "changed_tracked_files": 26,
+  "excluded_features_changed": [],
+  "credentials_found_in_evidence": [],
+  "excluded_untracked": [
+    "frontend-react/node_modules",
+    "backend-python/uploads/MAX_Marketing_KB_Q_A.md",
+    "backend-python/uploads/welcome_intro.mp4"
+  ],
+  "commit_or_push_performed": false
+}

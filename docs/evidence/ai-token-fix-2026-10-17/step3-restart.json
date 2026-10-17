@@ -1,0 +1,149 @@
+{
+  "source": "isolated QA runtime SIGKILL; no original test/production restart",
+  "open_survey_id": 24,
+  "balance_before": 8908,
+  "design_result": {
+    "id": 23,
+    "status": "completed",
+    "lead_magnet_id": 23,
+    "pin_post_id": 38
+  },
+  "saved_items_before": [
+    {
+      "ordinal": 0,
+      "status": "succeeded",
+      "result_hash": "78f65ff0203a175bcd2f147b92ecabc2"
+    },
+    {
+      "ordinal": 1,
+      "status": "succeeded",
+      "result_hash": "26dec3660291558d382b445d2e6ced1e"
+    },
+    {
+      "ordinal": 2,
+      "status": "succeeded",
+      "result_hash": "d5f19e0ee272fb50c6fcfc51335bf708"
+    },
+    {
+      "ordinal": 3,
+      "status": "succeeded",
+      "result_hash": "46fa607ded5739692f02e338394eb0e4"
+    },
+    {
+      "ordinal": 4,
+      "status": "succeeded",
+      "result_hash": "781124c368d4effa52fa902f1755b60c"
+    },
+    {
+      "ordinal": 5,
+      "status": "succeeded",
+      "result_hash": "56405e4fe07e8ee71fc3b850e91558c6"
+    },
+    {
+      "ordinal": 6,
+      "status": "succeeded",
+      "result_hash": "fa0e788d4a087b7573ecc7ce10b059e6"
+    },
+    {
+      "ordinal": 7,
+      "status": "succeeded",
+      "result_hash": "5914f51375c4eddad2f3bbc64da1f71c"
+    },
+    {
+      "ordinal": 8,
+      "status": "succeeded",
+      "result_hash": "9d634d7536ecd10d269bcf07170dc5ca"
+    },
+    {
+      "ordinal": 9,
+      "status": "succeeded",
+      "result_hash": "5071482f69dde70ba85b3f771febef82"
+    },
+    {
+      "ordinal": 10,
+      "status": "succeeded",
+      "result_hash": "9b492097d9b5a4aac5d3b170b9d5c107"
+    },
+    {
+      "ordinal": 11,
+      "status": "succeeded",
+      "result_hash": "9346fcd2ae58d08f8374203b90aa158a"
+    },
+    {
+      "ordinal": 12,
+      "status": "succeeded",
+      "result_hash": "16c31b48ffa4924794e0d521669b8fe9"
+    },
+    {
+      "ordinal": 13,
+      "status": "succeeded",
+      "result_hash": "82630c88deb963422139cb930cde2d10"
+    },
+    {
+      "ordinal": 14,
+      "status": "succeeded",
+      "result_hash": "7ebb81541aaaed53053ddcea88b6aea4"
+    },
+    {
+      "ordinal": 15,
+      "status": "succeeded",
+      "result_hash": "fe764ba56a55c7275940f95866d9c3ea"
+    },
+    {
+      "ordinal": 16,
+      "status": "succeeded",
+      "result_hash": "9287b175235b9ed2497fc894cdc3cd29"
+    },
+    {
+      "ordinal": 17,
+      "status": "succeeded",
+      "result_hash": "509f870860ace331a4477790692311ab"
+    },
+    {
+      "ordinal": 18,
+      "status": "succeeded",
+      "result_hash": "f637811ec5926d4da645435a0f302e26"
+    },
+    {
+      "ordinal": 19,
+      "status": "succeeded",
+      "result_hash": "5594576151d729a9f5bccf1097fa991c"
+    },
+    {
+      "ordinal": 20,
+      "status": "succeeded",
+      "result_hash": "af90ff65d791c315411b2d19806f875a"
+    },
+    {
+      "ordinal": 21,
+      "status": "succeeded",
+      "result_hash": "f1fc9eff562a895d0f7511eab8565f00"
+    },
+    {
+      "ordinal": 23,
+      "status": "succeeded",
+      "result_hash": "40731f391c216a9faae6ae70705eb54a"
+    }
+  ],
+  "jobs_before": [
+    {
+      "id": "89a0d2a3-0b12-4653-a166-c49e4c72251f",
+      "status": "pending"
+    }
+  ],
+  "survey_after_restart": {
+    "id": 24,
+    "status": "survey",
+    "token_operation_id": "05977a95-2776-49a5-a940-8dda3b8aace2",
+    "operation_status": "reserved",
+    "refunded": 0
+  },
+  "saved_items_preserved_after_restart": true,
+  "saved_after_restart": 27,
+  "completed_lm_preserved": true,
+  "explicit_qa_fixture_cleanup": {
+    "first_refund": 150,
+    "repeat_refund": 0,
+    "scope": "only QA survey created in acceptance; not historical/client data"
+  }
+}

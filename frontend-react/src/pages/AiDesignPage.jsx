@@ -1,6 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { aiRequestKey, finishAiRequest } from '../services/aiRequest';
+import { designStep, publicationNote } from '../services/aiDesignState';
 import { api } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { useChannels } from '../contexts/ChannelContext';
 import { useToast } from '../components/Toast';
 import Paywall from '../components/Paywall';
@@ -323,6 +326,7 @@ function StepLoader({ step }) {
 }
 
 export default function AiDesignPage() {
+  const { refreshUser } = useAuth();
   const { currentChannel } = useChannels();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -336,6 +340,7 @@ export default function AiDesignPage() {
   const [sessionId, setSessionId] = useState(null);
   const [sessionTc, setSessionTc] = useState(null);
   const [loading, setLoading] = useState(false);
+  const generatingRef = useRef(false);
   const [pastSessions, setPastSessions] = useState([]);
 
   const [survey, setSurvey] = useState({
@@ -349,6 +354,7 @@ export default function AiDesignPage() {
   const [chosenDesc, setChosenDesc] = useState(null);
   const [regenCount, setRegenCount] = useState(0);
 
+  const [resultNote, setResultNote] = useState('');
   const [lmPdf, setLmPdf] = useState(null);
   const [lmPdfUploaded, setLmPdfUploaded] = useState(false);
   const [lmUploading, setLmUploading] = useState(false);
@@ -377,52 +383,59 @@ export default function AiDesignPage() {
     if (!tc || tc === autoResumedTc) return;
     if (sessionId) return;
     const unfinished = pastSessions.find(s =>
-      s.status && !['completed', 'applied', 'failed', 'cancelled'].includes(s.status)
+      s.status && !['completed', 'failed', 'cancelled'].includes(s.status)
     );
     if (unfinished) {
       setAutoResumedTc(tc);
-      setSessionId(unfinished.id);
-      setSessionTc(tc);
-      setAvatars(unfinished.avatars || []);
-      setDescriptions(unfinished.descriptions || []);
-      if (unfinished.chosen_avatar_url) {
-        setChosenAvatar((unfinished.avatars || []).indexOf(unfinished.chosen_avatar_url));
-      }
-      if (unfinished.chosen_description) {
-        setChosenDesc((unfinished.descriptions || []).indexOf(unfinished.chosen_description));
-      }
-      // Восстанавливаем шаг по статусу
-      const st = unfinished.status;
-      if (st === 'survey') setStep('survey');
-      else if (st === 'choose_avatar' || st === 'choose_description') setStep('choose');
-      else if (st === 'choose_lm' || st === 'lm_uploaded' || st === 'lm_idea_chosen' || st === 'lm_generated') setStep('lm');
-      else if ((unfinished.avatars || []).length || (unfinished.descriptions || []).length) setStep('choose');
-      else setStep('survey');
+      handleOpenSession(unfinished);
     }
   }, [tc, pastSessions, sessionId, autoResumedTc]);
 
   const sUrl = `${sessionTc}/session/${sessionId}`;
 
+  const startingRef = useRef(false);
   const handleStartSession = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    const scope = `design:${tc}`;
     setLoading(true);
     try {
-      const data = await api.post(`/ai-design/${tc}/session`);
-      if (data.success) { setSessionId(data.session_id); setSessionTc(tc); setStep('survey'); }
-    } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+      const data = await api.post(`/ai-design/${tc}/session`, undefined, { headers: { 'Idempotency-Key': aiRequestKey(scope, { tc }) } });
+      finishAiRequest(scope);
+      if (data.success) { setSessionId(data.session_id); setSessionTc(tc); setStep('survey'); await refreshUser(); }
+    } catch (e) { finishAiRequest(scope, e); showToast(e.message, 'error'); }
+    finally { startingRef.current = false; setLoading(false); }
   };
 
-  const handleOpenSession = (s) => {
-    setSessionId(s.id); setSessionTc(tc);
-    setAvatars(s.avatars || []); setDescriptions(s.descriptions || []);
-    setChosenAvatar(s.avatars?.indexOf(s.chosen_avatar_url) ?? null);
-    setChosenDesc(s.descriptions?.indexOf(s.chosen_description) ?? null);
-    if (s.avatars?.length || s.descriptions?.length) setStep('choose');
+  const handleOpenSession = async (saved) => {
+    try {
+      const data = await api.get(`/ai-design/${tc}/session/${saved.id}`);
+      const s = data.session;
+      if (!s) return;
+      setSessionId(s.id); setSessionTc(tc);
+      setAvatars(s.avatars || []); setDescriptions(s.descriptions || []);
+      setChosenAvatar(s.chosen_avatar_index ?? (s.avatars?.length ? 0 : null));
+      setChosenDesc(s.chosen_description_index ?? (s.descriptions?.length ? 0 : null));
+      setRegenCount(s.regen_count || 0);
+      setSurvey(prev => ({ ...prev, niche: s.niche || '', style: s.style || prev.style,
+        contactLink: s.contact_link || '', description: s.description || '' }));
+      setLmIdeas(s.lm_ideas || []); setLmChosenIdea(s.lm_chosen_idea_index ?? null);
+      setLmContent(s.lm_content || ''); setLmPostText(s.lm_post_text || '');
+      setLmBannerUrl(s.lm_banner_url || null);
+      setLmPdfUploaded(s.status === 'lm_uploaded');
+      setResultNote(['failed', 'cancelled'].includes(s.status)
+        ? 'Генерация остановлена. Сохранённые результаты доступны ниже; для нового оформления начните новую сессию.'
+        : publicationNote(s.publication_status));
+      setStep(designStep(s));
+      await refreshUser();
+    } catch (e) { showToast(e.message, 'error'); }
   };
 
   const handleSubmitSurvey = async () => {
     if (!survey.niche.trim()) { showToast('Укажите сферу', 'error'); return; }
     if (!survey.contactLink.trim()) { showToast('Укажите ссылку для связи', 'error'); return; }
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       if (survey.photo) {
@@ -434,15 +447,19 @@ export default function AiDesignPage() {
         contact_link: survey.contactLink, description: survey.description,
       });
       setStep('generating');
-      const [aRes, dRes] = await Promise.all([
+      const [aRes, dRes] = await Promise.allSettled([
         api.post(`/ai-design/${sUrl}/generate-avatars`),
         api.post(`/ai-design/${sUrl}/generate-descriptions`),
       ]);
-      if (aRes.success) setAvatars(aRes.avatars || []);
-      if (dRes.success) setDescriptions(dRes.descriptions || []);
-      setChosenAvatar(null); setChosenDesc(null); setStep('choose');
+      if (aRes.status === 'fulfilled') setAvatars(aRes.value.avatars || []);
+      if (dRes.status === 'fulfilled') setDescriptions(dRes.value.descriptions || []);
+      const failure = [aRes, dRes].find(r => r.status === 'rejected');
+      if (failure) showToast(failure.reason.message, 'error');
+      setChosenAvatar(null); setChosenDesc(null);
+      if (failure) await handleOpenSession({ id: sessionId });
+      else setStep('choose');
     } catch (e) { showToast(e.message, 'error'); setStep('survey'); }
-    finally { setLoading(false); }
+    finally { generatingRef.current = false; setLoading(false); await refreshUser(); }
   };
 
   const handleSelectAvatar = async (idx) => {
@@ -458,29 +475,43 @@ export default function AiDesignPage() {
   };
 
   const handleRegenerate = async () => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       setStep('generating');
-      const [aRes, dRes] = await Promise.all([
+      const [aRes, dRes] = await Promise.allSettled([
         api.post(`/ai-design/${sUrl}/generate-avatars`),
         api.post(`/ai-design/${sUrl}/generate-descriptions`),
       ]);
-      if (aRes.success) { setAvatars(aRes.avatars || []); setRegenCount(aRes.regen_count || regenCount + 1); }
-      if (dRes.success) setDescriptions(dRes.descriptions || []);
+      if (aRes.status === 'fulfilled') {
+        setAvatars(aRes.value.avatars || []); setRegenCount(aRes.value.regen_count || regenCount + 1);
+      }
+      if (dRes.status === 'fulfilled') setDescriptions(dRes.value.descriptions || []);
+      const failure = [aRes, dRes].find(r => r.status === 'rejected');
+      if (failure) showToast(failure.reason.message, 'error');
       setChosenAvatar(null); setChosenDesc(null); setStep('choose');
     } catch (e) { showToast(e.message, 'error'); setStep('choose'); }
-    finally { setLoading(false); }
+    finally { generatingRef.current = false; setLoading(false); await refreshUser(); }
   };
 
   const handleApply = async () => {
     if (chosenAvatar === null) { showToast('Выберите аватарку', 'error'); return; }
     if (chosenDesc === null) { showToast('Выберите описание', 'error'); return; }
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       const data = await api.post(`/ai-design/${sUrl}/apply`);
-      if (data.success) { showToast('Аватар и описание применены!', 'success'); setStep('lm_survey'); }
+      if (data.success && data.status === 'applied') {
+        showToast(data.description_note || 'Аватар установлен. Описание установите вручную в настройках канала.', 'success');
+        setStep('lm_survey');
+      } else if (data.success) {
+        showToast(`Оформление сохранено, но установка не завершена: ${(data.errors || []).join('; ') || 'проверьте подключение канала'}`, 'error');
+        setStep('choose');
+      }
     } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+    finally { generatingRef.current = false; setLoading(false); }
   };
 
   const handleUploadLmPdf = async (file) => {
@@ -495,16 +526,20 @@ export default function AiDesignPage() {
   };
 
   const handleSubmitLmSurvey = async () => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       setStep('lm_generating_ideas');
       const data = await api.post(`/ai-design/${sUrl}/generate-lm-ideas`, { wishes: lmWishes });
       if (data.success) { setLmIdeas(data.ideas || []); setStep('lm_choose_idea'); }
-    } catch (e) { showToast(e.message, 'error'); setStep('lm_survey'); }
-    finally { setLoading(false); }
+    } catch (e) { showToast(e.message, 'error'); setStep('lm_survey'); await handleOpenSession({ id: sessionId }); }
+    finally { generatingRef.current = false; setLoading(false); }
   };
 
   const handleChooseLmIdea = async (idx) => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLmChosenIdea(idx); setLoading(true);
     try {
       await api.post(`/ai-design/${sUrl}/choose-lm-idea`, { index: idx });
@@ -514,20 +549,27 @@ export default function AiDesignPage() {
         setLmContent(data.lm_content || ''); setLmPostText(data.post_text || '');
         setLmBannerUrl(data.banner_url || null); setStep('lm_preview');
       }
-    } catch (e) { showToast(e.message, 'error'); setStep('lm_choose_idea'); }
-    finally { setLoading(false); }
+    } catch (e) { showToast(e.message, 'error'); setStep('lm_choose_idea'); await handleOpenSession({ id: sessionId }); }
+    finally { generatingRef.current = false; setLoading(false); }
   };
 
   const handleInstallLm = async () => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       const data = await api.post(`/ai-design/${sUrl}/install-lm`);
-      if (data.success) { setStep('done'); showToast('Оформление готово!', 'success'); }
-    } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+      if (data.success) {
+        const note = data.publication_note || publicationNote(data.publication_status);
+        setResultNote(note); setStep('done');
+        showToast(note || 'Оформление готово!', note ? 'info' : 'success');
+      }
+    } catch (e) { showToast(e.message, 'error'); await handleOpenSession({ id: sessionId }); }
+    finally { generatingRef.current = false; setLoading(false); }
   };
 
   const handleReset = () => {
+    setResultNote('');
     setStep('start'); setSessionId(null); setSessionTc(null);
     setSurvey({ niche: '', colors: ['#7B68EE'], photo: null, photoPreview: null, style: 'минимализм', contactLink: '', description: '' });
     setAvatars([]); setChosenAvatar(null); setDescriptions([]); setChosenDesc(null); setRegenCount(0);
@@ -561,7 +603,7 @@ export default function AiDesignPage() {
 
     if (step === 'lm_preview') return <LmPreview lmContent={lmContent} lmPostText={lmPostText} lmBannerUrl={lmBannerUrl} onInstall={handleInstallLm} loading={loading} />;
 
-    if (step === 'done') return <AiDesignDone avatars={avatars} chosenAvatar={chosenAvatar} descriptions={descriptions} chosenDesc={chosenDesc} lmContent={lmContent} lmPostText={lmPostText} lmBannerUrl={lmBannerUrl} onChangeAvatar={() => setStep('choose')} onReset={handleReset} navigate={navigate} showToast={showToast} />;
+    if (step === 'done') return <><div role="status" style={{ maxWidth: 720, margin: '0 auto 16px', color: MUTED }}>{resultNote}</div><AiDesignDone avatars={avatars} chosenAvatar={chosenAvatar} descriptions={descriptions} chosenDesc={chosenDesc} lmContent={lmContent} lmPostText={lmPostText} lmBannerUrl={lmBannerUrl} onChangeAvatar={null} onReset={handleReset} navigate={navigate} showToast={showToast} /></>;
 
     return null;
   };

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { useToast } from '../components/Toast';
 import { usePageOnboarding } from '../components/OnboardingTour';
@@ -91,6 +92,7 @@ const DiamondIcon = ({ size = 22, stroke = '#fff' }) => (
 
 export default function AiTokensPage() {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [buying, setBuying] = useState(false);
   const [email, setEmail] = useState('');
   const [balance, setBalance] = useState(0);
@@ -108,15 +110,28 @@ export default function AiTokensPage() {
       const data = await api.get('/billing/ai-tokens');
       if (data.success) {
         setBalance(data.balance || 0);
+        await refreshUser();
         setPurchases(data.purchases || []);
         setUsage(data.usage || []);
       }
     } catch {} finally { setLoading(false); }
-  }, []);
+  }, [refreshUser]);
 
   useEffect(() => {
     loadBalance();
     api.get('/auth/me').then(d => { if (d.user?.email) setEmail(d.user.email); }).catch(() => {});
+  }, [loadBalance]);
+
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) loadBalance(); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(onVisible, 15000);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+    };
   }, [loadBalance]);
 
   const handleBuy = async (plan) => {

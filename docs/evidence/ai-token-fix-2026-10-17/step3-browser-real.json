@@ -1,0 +1,22 @@
+{
+  "mode": "external_chrome_real_https_backend_real_provider",
+  "base": "https://itcakes.ru:8448",
+  "checks": [
+    {
+      "case": "real_text_via_ui",
+      "http_status": 200,
+      "success": true,
+      "text_length": 331,
+      "key_present": true
+    },
+    {
+      "case": "real_text_successful_replay",
+      "http_status": 200,
+      "same_result": true
+    },
+    {
+      "case": "page_errors",
+      "errors": []
+    }
+  ]
+}

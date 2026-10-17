@@ -1,0 +1,18 @@
+[
+  {
+    "probe": "api429_models",
+    "status": 200,
+    "model_count": 96
+  },
+  {
+    "probe": "openrouter_key",
+    "status": 200,
+    "account_metadata": {
+      "is_management_key": false,
+      "limit": null,
+      "limit_remaining": null,
+      "usage": 412.642420954,
+      "is_free_tier": false
+    }
+  }
+]

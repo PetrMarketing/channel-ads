@@ -1,0 +1,52 @@
+{
+  "content_create": {
+    "status": 200,
+    "data": {
+      "success": true,
+      "session_id": 10
+    }
+  },
+  "content_id": 10,
+  "content_brief": {
+    "status": 200,
+    "data": {
+      "success": true
+    }
+  },
+  "content_quote": {
+    "status": 200,
+    "data": {
+      "success": true,
+      "posts_count": 30,
+      "tokens": 250,
+      "per_post": 8.3
+    }
+  },
+  "content_balance_before": 9310,
+  "content_started": {
+    "status": 400,
+    "data": {
+      "success": false,
+      "error": "Загрузите образец стиля постов"
+    }
+  },
+  "content_reload": "Browser reload while durable task active",
+  "content_final": {
+    "status": 200,
+    "data": {
+      "success": true,
+      "in_progress": false,
+      "total": 0,
+      "generated": 0,
+      "failed": 0,
+      "tokens_charged": 0,
+      "results": []
+    }
+  },
+  "content_balance_after": 9310,
+  "content_replay": {
+    "status": 400,
+    "job_id": null,
+    "provider_calls_added": 0
+  }
+}

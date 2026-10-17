@@ -1,0 +1,27 @@
+test_consumer_error_does_not_start_backup (test_ai_gateway.GatewayTests) ... ok
+test_empty_balance_falls_back_and_refill_restores_primary (test_ai_gateway.GatewayTests) ... AI primary balance exhausted status=402; using OpenRouter
+ok
+test_explicit_temporary_model_outage_uses_backup (test_ai_gateway.GatewayTests) ... AI primary model temporarily unavailable status=400; using OpenRouter
+ok
+test_image_and_tools_payloads_are_preserved (test_ai_gateway.GatewayTests) ... ok
+test_model_outage_does_not_mask_access_or_validation_errors (test_ai_gateway.GatewayTests) ... AI primary rejected request status=403 model=gpt-5.4-mini
+AI primary rejected request status=400 model=gpt-5.4-mini
+AI primary rejected request status=400 model=gpt-5.4-mini
+AI primary rejected request status=400 model=gpt-5.4-mini
+ok
+test_permanent_errors_do_not_spend_on_backup (test_ai_gateway.GatewayTests) ... AI primary rejected request status=400 model=gpt-5.4-mini
+AI primary rejected request status=401 model=gpt-5.4-mini
+AI primary rejected request status=403 model=gpt-5.4-mini
+AI primary rejected request status=404 model=gpt-5.4-mini
+ok
+test_primary_success_has_no_backup_and_correct_credentials (test_ai_gateway.GatewayTests) ... ok
+test_transient_failure_retains_backup_model_credentials_proxy (test_ai_gateway.GatewayTests) ... AI primary unavailable status=503; using OpenRouter
+AI primary unavailable status=429; using OpenRouter
+AI primary network failure; using OpenRouter
+AI primary invalid response; using OpenRouter
+ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.092s
+
+OK

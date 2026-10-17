@@ -1,0 +1,20 @@
+{
+  "discarded_response": {
+    "status": 200,
+    "success": true,
+    "message_text_length": 144,
+    "boundary": "actual backend response dropped after commit; provider not mocked"
+  },
+  "network_error_visible": true,
+  "replay_after_reload": {
+    "status": 200,
+    "same_result": true,
+    "provider_calls_added": 0
+  },
+  "layout": {
+    "innerWidth": 390,
+    "clientWidth": 390,
+    "scrollWidth": 390,
+    "mobile": true
+  }
+}

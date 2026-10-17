@@ -1,0 +1,20 @@
+TAP version 13
+# Subtest: network interruption and in-progress response keep key; completed request gets new key
+ok 1 - network interruption and in-progress response keep key; completed request gets new key
+  ---
+  duration_ms: 1.388903
+  ...
+# Subtest: changed payload, scope, and confirmed failure start separate operations
+ok 2 - changed payload, scope, and confirmed failure start separate operations
+  ---
+  duration_ms: 0.180291
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 69.01983

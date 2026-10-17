@@ -3,6 +3,9 @@ import os
 import base64
 import json as json_mod
 import secrets
+from functools import wraps
+from inspect import signature
+from ..services import ai_tokens
 from typing import Dict, Any
 
 from fastapi import APIRouter, Request, HTTPException, Depends, UploadFile, File
@@ -38,9 +41,37 @@ async def _get_session(session_id: int, user_id: int, channel_id: int):
     )
 
 
+def _lm_guard(fn):
+    params = signature(fn)
+    @wraps(fn)
+    async def guarded(*args, **kwargs):
+        bound = params.bind(*args, **kwargs)
+        bound.apply_defaults()
+        sid, user = bound.arguments['session_id'], bound.arguments['user']
+        async with ai_tokens.singleflight(f'ai-design:{sid}:lm') as conn:
+            session = await conn.fetchrow("SELECT * FROM ai_design_sessions WHERE id=$1 AND user_id=$2", sid, user['id'])
+            if not session:
+                raise HTTPException(404, 'Сессия не найдена')
+            if session['token_operation_id']:
+                status = await conn.fetchval('SELECT status FROM ai_token_operations WHERE id=$1', session['token_operation_id'])
+                if status != 'succeeded':
+                    raise HTTPException(409, 'Оформление не оплачено или токены возвращены')
+            if session['status'] == 'completed' and fn.__name__ == 'install_lead_magnet':
+                # Ownership of the channel must be checked on replay too.
+                channel = await _get_owned_channel(bound.arguments['tc'], user['id'])
+                if not channel or channel['id'] != session['channel_id']:
+                    raise HTTPException(404, 'Канал не найден')
+                return await _installation_result(session['lead_magnet_id'], session['pin_post_id'])
+            if session['status'] != 'applied':
+                raise HTTPException(409, 'Сначала примените оформление; завершённую сессию изменить нельзя')
+            return await fn(*args, **kwargs)
+    return guarded
+
+
 # ---- Загрузка PDF-референса ----
 
 @router.post("/{tc}/session/{session_id}/lm-pdf")
+@_lm_guard
 async def upload_lm_pdf(
     tc: str, session_id: int,
     file: UploadFile = File(...),
@@ -79,6 +110,7 @@ async def upload_lm_pdf(
 # ---- Генерация 3 идей лид-магнита ----
 
 @router.post("/{tc}/session/{session_id}/generate-lm-ideas")
+@_lm_guard
 async def generate_lm_ideas(tc: str, session_id: int, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
     """Генерирует 3 варианта лид-магнита на основе ниши, пожеланий и PDF."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -122,8 +154,9 @@ async def generate_lm_ideas(tc: str, session_id: int, request: Request, user: Di
 
     # Парсим JSON из ответа
     ideas = _parse_json_list(content)
+    ideas = [idea for idea in ideas if isinstance(idea, dict) and str(idea.get('title') or '').strip() and str(idea.get('description') or '').strip()]
     if not ideas:
-        ideas = [{"title": "Подарок", "description": content[:200]}]
+        raise HTTPException(503, 'Не удалось получить идеи. Повторите запрос; оплата оформления сохранена.')
 
     await execute(
         """UPDATE ai_design_sessions
@@ -138,6 +171,7 @@ async def generate_lm_ideas(tc: str, session_id: int, request: Request, user: Di
 # ---- Выбор идеи лид-магнита ----
 
 @router.post("/{tc}/session/{session_id}/choose-lm-idea")
+@_lm_guard
 async def choose_lm_idea(tc: str, session_id: int, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
     """Сохраняет выбранную идею лид-магнита."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -167,6 +201,7 @@ async def choose_lm_idea(tc: str, session_id: int, request: Request, user: Dict[
 # ---- Генерация контента лид-магнита + баннера ----
 
 @router.post("/{tc}/session/{session_id}/generate-lm-content")
+@_lm_guard
 async def generate_lm_content(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Генерирует текст лид-магнита, пост-закреп и баннер 16:9."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -212,6 +247,9 @@ async def generate_lm_content(tc: str, session_id: int, user: Dict[str, Any] = D
         f"Пиши простым текстом без форматирования."
     )
 
+    if not (lm_content or '').strip() or not (post_text or '').strip():
+        raise HTTPException(503, 'Получен пустой текст. Повторите запрос; прежний результат сохранён.')
+
     # 3. Генерация баннера 16:9
     banner_url = await _generate_banner(session, idea_title, niche, style, color_str)
 
@@ -229,6 +267,7 @@ async def generate_lm_content(tc: str, session_id: int, user: Dict[str, Any] = D
 # ---- Установка лид-магнита (создание LM + пин + публикация) ----
 
 @router.post("/{tc}/session/{session_id}/install-lm")
+@_lm_guard
 async def install_lead_magnet(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Создаёт лид-магнит, пост-закреп и публикует в канал."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -248,42 +287,53 @@ async def install_lead_magnet(tc: str, session_id: int, user: Dict[str, Any] = D
     if not lm_content:
         raise HTTPException(status_code=400, detail="Сначала сгенерируйте контент лид-магнита")
 
-    # 1. Создаём лид-магнит с subscribers_only=true
-    code = secrets.token_hex(6)
-    lm_id = await execute_returning_id(
-        """INSERT INTO lead_magnets (channel_id, code, title, message_text, subscribers_only, show_back_button)
-           VALUES ($1,$2,$3,$4,true,true) RETURNING id""",
-        channel["id"], code, idea_title, lm_content,
-    )
+    # Persist both objects and completion atomically BEFORE external publication.
+    # A lost HTTP response/restart replays these IDs and never sends again.
+    async with ai_tokens.transaction():
+        # 1. Создаём лид-магнит с subscribers_only=true
+        code = secrets.token_hex(6)
+        lm_id = await execute_returning_id(
+            """INSERT INTO lead_magnets (channel_id, code, title, message_text, subscribers_only, show_back_button)
+               VALUES ($1,$2,$3,$4,true,true) RETURNING id""",
+            channel["id"], code, idea_title, lm_content,
+        )
 
-    # 2. Создаём пост-закреп с кнопкой ведущей на лид-магнит
-    inline_buttons = json_mod.dumps([
-        {"type": "lead_magnet", "lead_magnet_id": lm_id, "text": "Получить бесплатно"}
-    ])
+        # 2. Создаём пост-закреп с кнопкой ведущей на лид-магнит
+        inline_buttons = json_mod.dumps([
+            {"type": "lead_magnet", "lead_magnet_id": lm_id, "text": "Получить бесплатно"}
+        ])
 
-    # Подготавливаем баннер для пина
-    file_path, file_type, file_data = _load_banner_file(banner_url)
+        # Подготавливаем баннер для пина
+        file_path, file_type, file_data = _load_banner_file(banner_url)
 
-    pin_id = await execute_returning_id(
-        """INSERT INTO pin_posts (channel_id, title, message_text, lead_magnet_id, inline_buttons,
-           file_path, file_type, file_data, attach_type)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
-        channel["id"], idea_title, post_text, lm_id, inline_buttons,
-        file_path, file_type, file_data, "photo" if file_path else None,
-    )
+        pin_id = await execute_returning_id(
+            """INSERT INTO pin_posts (channel_id, title, message_text, lead_magnet_id, inline_buttons,
+               file_path, file_type, file_data, attach_type)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
+            channel["id"], idea_title, post_text, lm_id, inline_buttons,
+            file_path, file_type, file_data, "photo" if file_path else None,
+        )
 
-    # 3. Публикуем пост-закреп в канал
+        # 4. Обновляем статус сессии
+        await execute(
+            """UPDATE ai_design_sessions
+               SET lead_magnet_id=$1, pin_post_id=$2, status='completed', updated_at=NOW()
+               WHERE id=$3""",
+            lm_id, pin_id, session_id,
+        )
+
     await _publish_pin(channel, pin_id, post_text, file_path, file_type, inline_buttons)
 
-    # 4. Обновляем статус сессии
-    await execute(
-        """UPDATE ai_design_sessions
-           SET lead_magnet_id=$1, pin_post_id=$2, status='completed', updated_at=NOW()
-           WHERE id=$3""",
-        lm_id, pin_id, session_id,
-    )
+    return await _installation_result(lm_id, pin_id)
 
-    return {"success": True, "lead_magnet_id": lm_id, "pin_id": pin_id}
+
+async def _installation_result(lm_id, pin_id):
+    pin = await fetch_one('SELECT status FROM pin_posts WHERE id=$1', pin_id)
+    status = pin['status'] if pin else 'unknown'
+    result = {'success': True, 'lead_magnet_id': lm_id, 'pin_id': pin_id, 'publication_status': status}
+    if status != 'published':
+        result['publication_note'] = 'Лид-магнит сохранён. Публикация закрепа не подтверждена; проверьте канал перед повторной отправкой.'
+    return result
 
 
 # ---- Вспомогательные функции ----
@@ -395,6 +445,9 @@ async def _publish_pin(channel, pin_id: int, post_text: str, file_path, file_typ
             if not msg_id:
                 msg_data = result.get("message", {})
                 msg_id = msg_data.get("body", {}).get("mid")
+
+        if not msg_id:
+            raise ValueError('Messenger did not confirm a message ID')
 
         await execute(
             "UPDATE pin_posts SET status='published', published_at=NOW(), telegram_message_id=$1 WHERE id=$2",

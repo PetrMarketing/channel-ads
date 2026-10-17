@@ -1,0 +1,15 @@
+{
+  "worktree": "/home/project/channel-ads-ai-token-fix",
+  "head": "fed34662a0356bc4f364a219705f6a6b07ff94fa",
+  "origin_main": "fed34662a0356bc4f364a219705f6a6b07ff94fa",
+  "source_tree": "/home/project/channel-ads",
+  "source_files_preserved": 1660,
+  "remote_write_performed": false,
+  "production_changed": false,
+  "real_paid_provider_calls": 0,
+  "live_balance_updates": 0,
+  "openapi_paths": 489,
+  "openapi_lifespan_started": false,
+  "frontend_node_tests_passed": 2,
+  "backend_tests_passed": 66
+}

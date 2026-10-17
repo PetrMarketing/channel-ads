@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 import asyncpg
 import ssl as ssl_module
 from typing import Optional, Any, List, Dict
@@ -5,6 +6,9 @@ from .config import settings
 
 
 pool: Optional[asyncpg.Pool] = None
+
+# Request-scoped connection for handlers holding PostgreSQL advisory locks.
+request_connection = ContextVar("request_connection", default=None)
 
 
 async def init_database():
@@ -48,30 +52,30 @@ async def close_database():
 # ---------- helpers for routes ----------
 
 async def fetch_one(query: str, *args) -> Optional[Dict[str, Any]]:
-    p = await get_pool()
+    p = request_connection.get() or await get_pool()
     row = await p.fetchrow(query, *args)
     return dict(row) if row else None
 
 
 async def fetch_all(query: str, *args) -> List[Dict[str, Any]]:
-    p = await get_pool()
+    p = request_connection.get() or await get_pool()
     rows = await p.fetch(query, *args)
     return [dict(r) for r in rows]
 
 
 async def execute(query: str, *args) -> str:
-    p = await get_pool()
+    p = request_connection.get() or await get_pool()
     return await p.execute(query, *args)
 
 
 async def execute_returning_id(query: str, *args) -> Optional[int]:
     """Execute INSERT ... RETURNING id and return the id."""
-    p = await get_pool()
+    p = request_connection.get() or await get_pool()
     row = await p.fetchrow(query, *args)
     return row["id"] if row else None
 
 
 async def execute_returning_row(query: str, *args) -> Optional[Dict[str, Any]]:
-    p = await get_pool()
+    p = request_connection.get() or await get_pool()
     row = await p.fetchrow(query, *args)
     return dict(row) if row else None

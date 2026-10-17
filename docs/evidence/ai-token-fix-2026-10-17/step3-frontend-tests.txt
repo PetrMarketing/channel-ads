@@ -1,0 +1,45 @@
+TAP version 13
+# Subtest: lost response after commit and proxy timeout preserve operation across module reload
+ok 1 - lost response after commit and proxy timeout preserve operation across module reload
+  ---
+  duration_ms: 39.185843
+  ...
+# Subtest: confirmed API failure displays its reason and permits a new attempt
+ok 2 - confirmed API failure displays its reason and permits a new attempt
+  ---
+  duration_ms: 0.541296
+  ...
+# Subtest: HTTP error never succeeds merely because payload says success
+ok 3 - HTTP error never succeeds merely because payload says success
+  ---
+  duration_ms: 1.28702
+  ...
+# Subtest: reload recovers each paid design/lead magnet phase to an existing screen
+ok 4 - reload recovers each paid design/lead magnet phase to an existing screen
+  ---
+  duration_ms: 0.37798
+  ...
+# Subtest: unconfirmed publication stays visible after reload; confirmed one clears warning
+ok 5 - unconfirmed publication stays visible after reload; confirmed one clears warning
+  ---
+  duration_ms: 0.277158
+  ...
+# Subtest: network interruption and in-progress response keep key; completed request gets new key
+ok 6 - network interruption and in-progress response keep key; completed request gets new key
+  ---
+  duration_ms: 2.122919
+  ...
+# Subtest: changed payload, scope, and confirmed failure start separate operations
+ok 7 - changed payload, scope, and confirmed failure start separate operations
+  ---
+  duration_ms: 0.271199
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 121.553126

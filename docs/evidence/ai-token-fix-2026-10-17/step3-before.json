@@ -1,0 +1,16 @@
+{
+  "captured_at": "2026-10-17T19:59:48.001485+00:00",
+  "container_id": "b7ef51eac61f8eb99b738abe7910b867f1e34aae4cb730503fb16bbb965e0963",
+  "image": "sha256:723a5bd8ce74fe27326c9530118ffd107225cde0f29378feaaf7e94360d740e5",
+  "started_at": "2026-10-17T08:07:02.761210256Z",
+  "backup_dir": "/home/project/.private/ai-token-acceptance-20261017",
+  "db_backup_sha256": "0d4197a9bbc92b5c7f1926c78e4310f1422564236e2100a82b06b9824585e05e",
+  "provider_env_present": {
+    "OPENROUTER_API_KEY": true,
+    "OPENROUTER_PROXY": true,
+    "HTTP_PROXY": false,
+    "HTTPS_PROXY": false,
+    "API429_API_KEY": true
+  },
+  "production_modified": false
+}

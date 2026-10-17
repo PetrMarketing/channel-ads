@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import secrets
 from datetime import datetime, timedelta
@@ -183,16 +184,32 @@ async def get_plans():
 
 @public_router.post("/webhook/tinkoff")
 async def tinkoff_webhook(request: Request):
+    # Serialize callbacks and bind every helper to the payment transaction.
+    # Paid, subscription extension, promo entitlement, credit and usage commit together.
+    from ..database import request_connection
+    from ..services import ai_tokens
+    async with ai_tokens.transaction() as conn:
+        token = request_connection.set(conn)
+        try:
+            return await _tinkoff_webhook(request)
+        finally:
+            request_connection.reset(token)
+
+
+async def _tinkoff_webhook(request: Request):
     body = await request.json()
     order_id = body.get("OrderId", "")
     status = body.get("Status", "")
     token = body.get("Token", "")
     print(f"[Tinkoff webhook] received: order_id={order_id} status={status}")
 
+    if not settings.TINKOFF_PASSWORD or not settings.TINKOFF_TERMINAL_KEY:
+        raise HTTPException(503, 'Платёжная система не настроена')
+
     # Verify token
     check_params = {k: v for k, v in body.items() if k not in ("Token", "Receipt", "DATA")}
     expected_token = generate_tinkoff_token(check_params)
-    if token != expected_token:
+    if not hmac.compare_digest(str(token), expected_token):
         print(f"[Tinkoff webhook] INVALID TOKEN for order_id={order_id}")
         raise HTTPException(status_code=400, detail="Invalid token")
 
@@ -207,6 +224,10 @@ async def tinkoff_webhook(request: Request):
     if not payment:
         print(f"[Tinkoff webhook] payment NOT FOUND for order_id={order_id} — игнорируем (возможно был от другого сервиса)")
         return {"success": True}
+    # Canonical key also serializes callbacks addressed by provider_payment_id.
+    await execute('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+                  f"subscription-payment:{payment.get('payment_id') or payment['id']}")
+    payment = await fetch_one('SELECT * FROM billing_payments WHERE id=$1 FOR UPDATE', payment['id'])
     print(f"[Tinkoff webhook] payment found: id={payment['id']} status={payment.get('status')} channel_id={payment.get('channel_id')} months={payment.get('months')}")
 
     if status == "CONFIRMED":
@@ -219,9 +240,10 @@ async def tinkoff_webhook(request: Request):
 
         # For multi-channel payments, update ALL payment records with the same payment_id
         all_payments = await fetch_all(
-            "SELECT * FROM billing_payments WHERE payment_id = $1", order_id
+            "SELECT * FROM billing_payments WHERE payment_id = $1 ORDER BY id FOR UPDATE", payment.get("payment_id") or order_id
         )
         if not all_payments:
+            payment = await fetch_one("SELECT * FROM billing_payments WHERE id=$1 FOR UPDATE", payment["id"])
             all_payments = [payment]
 
         # Доп guard: если хоть один из multi-payment строк уже paid — выходим.
@@ -229,6 +251,17 @@ async def tinkoff_webhook(request: Request):
         # успел обновить часть, но упал на середине).
         if any(p.get("status") == "paid" for p in all_payments):
             return {"success": True}
+
+        from decimal import Decimal, InvalidOperation
+        try:
+            paid_amount = Decimal(str(body.get('Amount', -1)))
+        except (InvalidOperation, ValueError, TypeError):
+            raise HTTPException(400, 'Некорректная сумма оплаты')
+        expected_amount = sum(Decimal(str(p['amount'])) for p in all_payments) * 100
+        if (not paid_amount.is_finite() or paid_amount != expected_amount
+                or body.get('Success') is not True
+                or str(body.get('TerminalKey', '')) != settings.TINKOFF_TERMINAL_KEY):
+            raise HTTPException(400, 'Параметры оплаты подписки не совпадают с заказом')
 
         # Собираем (pay, billing) пары один раз чтобы потом передать в реферальную
         # логику, без scope-leak'а billing из предыдущей итерации.
@@ -240,9 +273,9 @@ async def tinkoff_webhook(request: Request):
             )
             billing = None
             if pay.get("channel_billing_id"):
-                billing = await fetch_one("SELECT * FROM channel_billing WHERE id = $1", pay["channel_billing_id"])
+                billing = await fetch_one("SELECT * FROM channel_billing WHERE id = $1 FOR UPDATE", pay["channel_billing_id"])
             if not billing and pay.get("channel_id"):
-                billing = await fetch_one("SELECT * FROM channel_billing WHERE channel_id = $1", pay["channel_id"])
+                billing = await fetch_one("SELECT * FROM channel_billing WHERE channel_id = $1 FOR UPDATE", pay["channel_id"])
             if billing:
                 # ВАЖНО: months берём с payment-записи (зафиксировано при создании),
                 # а не с billing.billing_months (мутабельно — может перетереться
@@ -264,55 +297,51 @@ async def tinkoff_webhook(request: Request):
         # конкретному payment_id, повторно не начислится (см. UNIQUE индекс
         # в миграции).
         try:
-            from .referrals import process_referral_commission
-            for pay, billing in pay_with_billing:
-                if not billing:
-                    continue
-                months = pay.get("months") or billing.get("billing_months") or 1
-                amount = float(pay.get("amount", 0))
-                ch = await fetch_one("SELECT user_id FROM channels WHERE id = $1",
-                                     billing.get("channel_id") or pay.get("channel_id"))
-                if ch and amount > 0:
-                    await process_referral_commission(ch["user_id"], amount, months, payment_id=pay["id"])
+            from ..services.ai_tokens import transaction
+            async with transaction():
+                from .referrals import process_referral_commission
+                for pay, billing in pay_with_billing:
+                    if not billing:
+                        continue
+                    months = pay.get("months") or billing.get("billing_months") or 1
+                    amount = float(pay.get("amount", 0))
+                    ch = await fetch_one("SELECT user_id FROM channels WHERE id = $1",
+                                         billing.get("channel_id") or pay.get("channel_id"))
+                    if ch and amount > 0:
+                        await process_referral_commission(ch["user_id"], amount, months, payment_id=pay["id"])
         except Exception as e:
             print(f"[Billing] Referral commission error: {e}")
 
         # Применение промокода: начисляем бонусные ИИ-токены + инкремент
         # счётчика использований. Promo-данные кладутся только на первый
         # pay в multi-серии (см. /pay-multi), поэтому отрабатываем разово.
-        try:
-            for pay, billing in pay_with_billing:
-                promo_code = pay.get("promo_code")
-                if not promo_code:
-                    continue
-                bonus = int(pay.get("promo_bonus_tokens") or 0)
-                # user_id берём из channel этого pay
-                channel_id_for_user = (billing.get("channel_id") if billing else None) or pay.get("channel_id")
-                ch_user = await fetch_one("SELECT user_id FROM channels WHERE id = $1", channel_id_for_user)
-                if ch_user and bonus > 0:
-                    await execute(
-                        "UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id = $2",
-                        bonus, ch_user["user_id"],
-                    )
-                    await execute(
-                        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1, $2, $3, $4)",
-                        ch_user["user_id"], -bonus, "promo_bonus", f"Бонус по промокоду {promo_code}",
-                    )
-                promo_row = await fetch_one("SELECT id FROM billing_promocodes WHERE LOWER(code) = LOWER($1)", promo_code)
-                if promo_row:
-                    await consume_promo(promo_row["id"])
-        except Exception as e:
-            print(f"[Billing] Promo apply error: {e}")
+        from ..services import ai_tokens
+        for pay, billing in pay_with_billing:
+            promo_code = pay.get("promo_code")
+            if not promo_code:
+                continue
+            bonus = int(pay.get("promo_bonus_tokens") or 0)
+            channel_id = (billing.get("channel_id") if billing else None) or pay.get("channel_id")
+            ch_user = await fetch_one("SELECT user_id FROM channels WHERE id=$1", channel_id)
+            if bonus > 0:
+                if not ch_user:
+                    raise HTTPException(409, "Не найден владелец бонуса подписки")
+                await ai_tokens.credit(ch_user['user_id'], bonus, 'promo_bonus',
+                    f'Бонус по промокоду {promo_code}', key=f"subscription-promo:{pay['id']}")
+            promo_row = await fetch_one("SELECT id FROM billing_promocodes WHERE LOWER(code)=LOWER($1)", promo_code)
+            if promo_row:
+                await consume_promo(promo_row['id'])
 
     elif status == "REJECTED" or status == "CANCELED":
         all_payments = await fetch_all(
-            "SELECT * FROM billing_payments WHERE payment_id = $1", order_id
+            "SELECT * FROM billing_payments WHERE payment_id = $1 ORDER BY id FOR UPDATE", payment.get("payment_id") or order_id
         )
         if not all_payments:
+            payment = await fetch_one("SELECT * FROM billing_payments WHERE id=$1 FOR UPDATE", payment["id"])
             all_payments = [payment]
         for pay in all_payments:
             await execute(
-                "UPDATE billing_payments SET status = 'failed', gateway_response = $1 WHERE id = $2",
+                "UPDATE billing_payments SET status = 'failed', gateway_response = $1 WHERE id = $2 AND status <> 'paid'",
                 json.dumps(body), pay["id"],
             )
 
@@ -1094,7 +1123,8 @@ AI_TOKEN_PLANS = [
 @router.get("/ai-tokens")
 async def get_ai_tokens(user=Depends(get_current_user)):
     """Get current AI token balance and purchase history."""
-    balance = user.get("ai_tokens", 0)
+    current = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user["id"])
+    balance = (current or {}).get("ai_tokens") or 0
     history = await fetch_all(
         "SELECT * FROM ai_token_purchases WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20",
         user["id"])
@@ -1124,8 +1154,8 @@ async def buy_ai_tokens(request: Request, user=Depends(get_current_user)):
 
     # Save purchase record
     pid = await execute_returning_id(
-        """INSERT INTO ai_token_purchases (user_id, tokens, amount, payment_order_id, payment_status)
-           VALUES ($1, $2, $3, $4, 'pending') RETURNING id""",
+        """INSERT INTO ai_token_purchases (user_id, tokens, amount, payment_order_id, payment_status, payment_provider)
+           VALUES ($1, $2, $3, $4, 'pending', 'tinkoff') RETURNING id""",
         user["id"], plan["tokens"], float(plan["price"]), order_id,
     )
 
@@ -1178,17 +1208,45 @@ async def buy_ai_tokens(request: Request, user=Depends(get_current_user)):
     return {"success": True, "payment_url": payment_url, "order_id": order_id}
 
 
-@router.post("/ai-tokens/fulfill")
-async def fulfill_ai_tokens(order_id: str):
-    """Called after payment confirmed — add tokens to user balance."""
-    purchase = await fetch_one(
-        "SELECT * FROM ai_token_purchases WHERE payment_order_id = $1", order_id)
-    if not purchase or purchase["payment_status"] == "paid":
-        return
-    await execute(
-        "UPDATE ai_token_purchases SET payment_status = 'paid', paid_at = NOW() WHERE id = $1",
-        purchase["id"])
-    await execute(
-        "UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id = $2",
-        purchase["tokens"], purchase["user_id"])
-    print(f"[AI Tokens] Fulfilled {purchase['tokens']} tokens for user {purchase['user_id']}")
+async def fulfill_ai_tokens(order_id: str, payment: dict):
+    """Internal only; called by the authenticated Tinkoff webhook.
+
+    Order status, balance and credit journal commit together. A callback retry
+    after process loss either sees the entire credit or can safely apply it.
+    """
+    from decimal import Decimal, InvalidOperation
+    from uuid import uuid4
+    from ..services.ai_tokens import transaction
+    async with transaction() as conn:
+        purchase = await conn.fetchrow(
+            'SELECT * FROM ai_token_purchases WHERE payment_order_id=$1 FOR UPDATE', order_id)
+        if not purchase:
+            raise HTTPException(404, 'Покупка не найдена')
+        try:
+            paid_amount = Decimal(str(payment.get('Amount', -1)))
+        except (InvalidOperation, ValueError, TypeError):
+            raise HTTPException(400, 'Некорректная сумма оплаты')
+        if not paid_amount.is_finite():
+            raise HTTPException(400, 'Некорректная сумма оплаты')
+        if (payment.get('Status') != 'CONFIRMED' or payment.get('Success') is not True
+                or payment.get('OrderId') != order_id
+                or str(payment.get('TerminalKey', '')) != settings.TINKOFF_TERMINAL_KEY
+                or paid_amount != purchase['amount'] * 100
+                or purchase['payment_provider'] != 'tinkoff'):
+            raise HTTPException(400, 'Параметры подтверждённой оплаты не совпадают с заказом')
+        if purchase['payment_status'] == 'paid':
+            return
+        if purchase['payment_status'] not in ('pending', 'failed'):
+            raise HTTPException(409, 'Недопустимый статус покупки')
+        amount = purchase['tokens']
+        if amount <= 0:
+            raise HTTPException(400, 'Некорректное количество токенов')
+        operation_id = uuid4()
+        await conn.execute('''INSERT INTO ai_token_operations(id,user_id,operation_key,action,charged,credited,status)
+            VALUES($1,$2,$3,'ai_token_purchase',0,$4,'credited')''', operation_id,
+            purchase['user_id'], f'ai-purchase:{purchase["id"]}', amount)
+        await conn.execute('UPDATE users SET ai_tokens=COALESCE(ai_tokens,0)+$1 WHERE id=$2', amount, purchase['user_id'])
+        await conn.execute('''INSERT INTO ai_token_usage(user_id,tokens_used,action,description,operation_id)
+            VALUES($1,$2,'ai_token_purchase',$3,$4)''', purchase['user_id'], -amount,
+            f'Покупка ИИ токенов #{purchase["id"]}', operation_id)
+        await conn.execute("UPDATE ai_token_purchases SET payment_status='paid',paid_at=NOW() WHERE id=$1", purchase['id'])

@@ -7,6 +7,7 @@ import asyncio
 import json as jsonlib
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 
 import aiohttp
@@ -24,6 +25,20 @@ MODEL_MAP = {
 
 def primary_key():
     return os.environ.get('API429_API_KEY', '').strip()
+
+
+def _temporary_model_unavailable(status, raw, model):
+    """API429 reports a temporarily disabled model as HTTP 400, not 503."""
+    if status != 400:
+        return False
+    try:
+        error = jsonlib.loads(raw).get('error')
+        return (isinstance(error, dict) and error.get('code') == 'http_error'
+                and bool(re.match(r'^Model ' + re.escape(model)
+                                  + r' is temporarily unavailable(?:[. ]|$)',
+                                  str(error.get('message', '')))))
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 class Response:
@@ -59,6 +74,8 @@ async def post(session, url, *, json, headers, proxy=None):
                 logger.warning('AI primary balance exhausted status=402; using OpenRouter')
             elif status == 429 or status >= 500 or status == 408:
                 logger.warning('AI primary unavailable status=%s; using OpenRouter', status)
+            elif _temporary_model_unavailable(status, raw, payload['model']):
+                logger.warning('AI primary model temporarily unavailable status=400; using OpenRouter')
             elif status >= 400:
                 # Do not mask access/validation failures with paid fallback.
                 logger.warning('AI primary rejected request status=%s model=%s', status, payload['model'])
@@ -82,6 +99,11 @@ async def post(session, url, *, json, headers, proxy=None):
     # Keep original model, credentials and proxy for the backup provider.
     if not headers.get('Authorization', '').removeprefix('Bearer ').strip():
         raise HTTPException(503, 'ИИ временно недоступен; резервный провайдер не настроен')
-    async with session.post(url, json=json, headers=headers, proxy=proxy) as response:
-        result = Response(response.status, await response.text())
+    timeout = 180 if 'image' in json.get('modalities', []) else 90
+    try:
+        async with session.post(url, json=json, headers=headers, proxy=proxy,
+                                timeout=aiohttp.ClientTimeout(total=timeout)) as response:
+            result = Response(response.status, await response.text())
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        raise HTTPException(503, 'Провайдер ИИ не ответил вовремя. Повторите позже; при ошибке токены возвращаются.') from exc
     yield result

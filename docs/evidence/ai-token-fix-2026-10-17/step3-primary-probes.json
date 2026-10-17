@@ -1,0 +1,18 @@
+[
+  {
+    "model": "claude-sonnet-4-6",
+    "status": 400,
+    "error": {
+      "code": "http_error",
+      "message": "Model claude-sonnet-4-6 is temporarily unavailable. Use claude-opus-4-6 instead.",
+      "trace_id": "66c8e294fe9846bf8aaf89de8aea60c2"
+    },
+    "choices_count": 0
+  },
+  {
+    "model": "gpt-5.4-mini",
+    "status": 200,
+    "error": null,
+    "choices_count": 1
+  }
+]

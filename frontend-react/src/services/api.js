@@ -1,3 +1,4 @@
+import { readApiResponse } from './apiResponse.js';
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 class ApiService {
@@ -32,19 +33,15 @@ class ApiService {
       throw new Error('Не авторизован');
     }
 
-    const data = await response.json();
-    if (!response.ok && !data.success) {
-      throw new Error(data.error || data.detail || `Ошибка сервера (${response.status})`);
-    }
-    return data;
+    return readApiResponse(response);
   }
 
   get(url) {
     return this.fetch(url);
   }
 
-  post(url, body) {
-    return this.fetch(url, { method: 'POST', body: JSON.stringify(body) });
+  post(url, body, options = {}) {
+    return this.fetch(url, { ...options, method: 'POST', body: JSON.stringify(body) });
   }
 
   put(url, body) {
@@ -59,7 +56,7 @@ class ApiService {
     return this.fetch(url, { method: 'DELETE' });
   }
 
-  async upload(url, formData, method = 'POST', onProgress = null) {
+  async upload(url, formData, method = 'POST', onProgress = null, extraHeaders = {}) {
     const token = this.getToken();
 
     // Use XMLHttpRequest for progress tracking when callback provided
@@ -68,6 +65,7 @@ class ApiService {
         const xhr = new XMLHttpRequest();
         xhr.open(method, `${API_BASE}${url}`);
         if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        Object.entries(extraHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value));
 
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
@@ -86,7 +84,7 @@ class ApiService {
           try {
             const data = JSON.parse(xhr.responseText);
             if (xhr.status >= 400 && !data.success) {
-              reject(new Error(data.error || data.detail || `Ошибка сервера (${xhr.status})`));
+              reject(Object.assign(new Error(data.error || data.detail || `Ошибка сервера (${xhr.status})`), { status: xhr.status }));
             } else {
               resolve(data);
             }
@@ -100,14 +98,19 @@ class ApiService {
       });
     }
 
-    const headers = {};
+    const headers = { ...extraHeaders };
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    const response = await fetch(`${API_BASE}${url}`, {
-      method,
-      headers,
-      body: formData,
-    });
+    let response;
+    try {
+      response = await fetch(`${API_BASE}${url}`, {
+        method,
+        headers,
+        body: formData,
+      });
+    } catch {
+      throw new Error('Ошибка сети — результат мог сохраниться. Проверьте подключение и повторите запрос.');
+    }
 
     if (response.status === 401) {
       localStorage.removeItem('token');
@@ -116,11 +119,7 @@ class ApiService {
       throw new Error('Не авторизован');
     }
 
-    const data = await response.json();
-    if (!response.ok && !data.success) {
-      throw new Error(data.error || data.detail || `Ошибка сервера (${response.status})`);
-    }
-    return data;
+    return readApiResponse(response);
   }
 }
 

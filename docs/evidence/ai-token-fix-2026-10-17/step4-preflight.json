@@ -1,0 +1,23 @@
+{
+  "scope": "token accounting and existing production generations only",
+  "base": "fed34662a0356bc4f364a219705f6a6b07ff94fa",
+  "accepted_source_manifest_files": 37,
+  "accepted_source_hash_mismatches": 0,
+  "backend_tests": 99,
+  "backend_skipped": 0,
+  "frontend_tests": 7,
+  "frontend_build": "passed",
+  "compileall": "passed",
+  "git_diff_check": "passed",
+  "migration": "118_ai_token_operations.sql: additive; transactional replay on isolated PostgreSQL verified in step3",
+  "excluded": [
+    "uploads",
+    "node_modules",
+    "secrets",
+    "new agent/coordinator/builders",
+    "ai_office",
+    "game webhook"
+  ],
+  "production_deployed": false,
+  "vk_chat_before_send": "2000000400, Пк Маркетинг; no token fix delivery message as of preflight"
+}

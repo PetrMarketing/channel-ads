@@ -1,0 +1,80 @@
+{
+  "source": "isolated clone; never production",
+  "qa_user_id": 1446,
+  "ledger": {
+    "balance": 9038,
+    "expected_balance": 9038,
+    "excessive_refunds": 0,
+    "reserved": 0
+  },
+  "actions": [
+    {
+      "action": "ai_content_text",
+      "rows": 30,
+      "net_used": 250
+    },
+    {
+      "action": "ai_design",
+      "rows": 2,
+      "net_used": 300
+    },
+    {
+      "action": "ai_landing",
+      "rows": 1,
+      "net_used": 500
+    },
+    {
+      "action": "ai_post_image",
+      "rows": 1,
+      "net_used": 10
+    },
+    {
+      "action": "ai_post_refund",
+      "rows": 1,
+      "net_used": -10
+    },
+    {
+      "action": "ai_post_text",
+      "rows": 7,
+      "net_used": 70
+    },
+    {
+      "action": "ai_refund",
+      "rows": 2,
+      "net_used": -158
+    }
+  ],
+  "results": {
+    "nonempty_texts": 6,
+    "images": 1,
+    "landing_html_length": 14978,
+    "nonempty_content_posts": 29,
+    "empty_content_posts": 0
+  },
+  "batch": [
+    {
+      "status": "failed",
+      "items": 1,
+      "charged": 8,
+      "refunded": 8
+    },
+    {
+      "status": "succeeded",
+      "items": 29,
+      "charged": 242,
+      "refunded": 0
+    }
+  ],
+  "lm": {
+    "status": "completed",
+    "lead_magnet_id": 23,
+    "pin_post_id": 38,
+    "publication_status": "draft",
+    "text_length": 2218
+  },
+  "repeat_migration": {
+    "transactional": true,
+    "all_nine_table_fingerprints_unchanged": true
+  },
+  "all_assertions_passed": true
+}

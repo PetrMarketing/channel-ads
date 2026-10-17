@@ -1,10 +1,32 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../services/api';
+import { aiRequestKey, finishAiRequest } from '../../services/aiRequest';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/Toast';
 import Modal from '../../components/Modal';
 import RichTextEditor from '../../components/RichTextEditor';
 import AttachmentPicker from '../../components/AttachmentPicker';
 import ButtonBuilder from '../../components/ButtonBuilder';
+
+const activeContentRequests = new Set();
+async function contentPost(path, payload = {}, keepKey = false) {
+  if (activeContentRequests.has(path)) {
+    const error = new Error('Генерация уже запускается');
+    error.status = 409;
+    throw error;
+  }
+  activeContentRequests.add(path);
+  try {
+    const result = await api.post(path, payload, { headers: { 'Idempotency-Key': aiRequestKey(path, payload) } });
+    if (!keepKey) finishAiRequest(path);
+    return result;
+  } catch (error) {
+    finishAiRequest(path, error);
+    throw error;
+  } finally {
+    activeContentRequests.delete(path);
+  }
+}
 
 const ACCENT = '#4361ee';
 const ACCENT2 = '#7b68ee';
@@ -369,6 +391,7 @@ function BriefStep({ brief, setBrief, onNext, onBack }) {
 // =============================================================================
 function StyleStep({ tc, sessionId, postsAvailable, onDone, onBack }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [source, setSource] = useState('text');
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
@@ -524,6 +547,7 @@ function StyleStep({ tc, sessionId, postsAvailable, onDone, onBack }) {
 // =============================================================================
 function ProductsStep({ tc, sessionId, products, setProducts, onNext, onBack, optional }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [busy, setBusy] = useState(false);
   const fileRef = useRef();
 
@@ -1285,6 +1309,7 @@ function FormatSelector({ value, onChange }) {
 // =============================================================================
 function PhotoBankModal({ isOpen, onClose, tc, photos, onReload, selectMode = false, onPick, multiSelect = false, picked = [] }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [uploading, setUploading] = useState(false);
   const [pendingDescription, setPendingDescription] = useState('');
   const [pendingFile, setPendingFile] = useState(null);
@@ -1458,6 +1483,7 @@ function PhotoBankModal({ isOpen, onClose, tc, photos, onReload, selectMode = fa
 // =============================================================================
 function ImageGenModal({ isOpen, onClose, post, tc, sessionId, photos, onReloadPhotos, onGenerated, sessionPalette = [] }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [mode, setMode] = useState('text');
   const [palette, setPalette] = useState([]);
   const [format, setFormat] = useState('1:1');
@@ -1484,7 +1510,7 @@ function ImageGenModal({ isOpen, onClose, post, tc, sessionId, photos, onReloadP
   const handleGenPrompt = async () => {
     setGenPromptBusy(true);
     try {
-      const res = await api.post(`/ai-content/${tc}/session/${sessionId}/post/${post.id}/generate-prompt`, {
+      const res = await contentPost(`/ai-content/${tc}/session/${sessionId}/post/${post.id}/generate-prompt`, {
         mode,
         palette,
         format,
@@ -1495,14 +1521,14 @@ function ImageGenModal({ isOpen, onClose, post, tc, sessionId, photos, onReloadP
         showToast(`Промт сгенерирован (-${res.tokens_charged} токен)`, 'success');
       }
     } catch (e) { showToast(e.message, 'error'); }
-    finally { setGenPromptBusy(false); }
+    finally { setGenPromptBusy(false); refreshUser(); }
   };
 
   const handleGenImage = async () => {
     if (!prompt.trim()) { showToast('Заполните промт', 'error'); return; }
     setGenImageBusy(true);
     try {
-      const res = await api.post(`/ai-content/${tc}/session/${sessionId}/post/${post.id}/generate-image`, {
+      const res = await contentPost(`/ai-content/${tc}/session/${sessionId}/post/${post.id}/generate-image`, {
         prompt: prompt.trim(),
         mode,
         format,
@@ -1516,7 +1542,7 @@ function ImageGenModal({ isOpen, onClose, post, tc, sessionId, photos, onReloadP
         onClose();
       }
     } catch (e) { showToast(e.message, 'error'); }
-    finally { setGenImageBusy(false); }
+    finally { setGenImageBusy(false); refreshUser(); }
   };
 
   const pickRefPhoto = (p) => { setRefPhotoId(p.id); };
@@ -1691,6 +1717,7 @@ function ImageGenModal({ isOpen, onClose, post, tc, sessionId, photos, onReloadP
 // =============================================================================
 function BatchImagesModal({ isOpen, onClose, tc, sessionId, postsToProcess, onStart, photos = [], onOpenPhotoBank, sessionPalette = [], imageCost = 10 }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [palette, setPalette] = useState([]);
   const [format, setFormat] = useState('1:1');
   const [defaultMode, setDefaultMode] = useState('auto');
@@ -1735,12 +1762,13 @@ function BatchImagesModal({ isOpen, onClose, tc, sessionId, postsToProcess, onSt
     try {
       // POST стартует фоновый батч и возвращается ~202. Прогресс читается
       // родителем через /batch-progress; модалка сразу закрывается.
-      const startRes = await api.post(`/ai-content/${tc}/session/${sessionId}/generate-images-all`, {
+      const startRes = await contentPost(`/ai-content/${tc}/session/${sessionId}/generate-images-all`, {
         format,
         palette,
         default_mode: defaultMode,
         photo_ids: photoScope === 'selected' ? selectedPhotoIds : [],
-      });
+      }, true);
+      refreshUser();
       if (!startRes?.success) throw new Error(startRes?.error || 'Не удалось запустить батч');
       showToast(`Генерация запущена — ${postsToProcess.length} картинок`, 'info');
       try { onStart && onStart({ total: postsToProcess.length }); } catch {}
@@ -1764,7 +1792,7 @@ function BatchImagesModal({ isOpen, onClose, tc, sessionId, postsToProcess, onSt
             Будет обработано: <span style={{ color: ACCENT2 }}>{postsToProcess.length}</span> постов
           </div>
           <div style={{ fontSize: '0.78rem', color: MUTED }}>
-            Стоимость: {totalCost} токенов ({postsToProcess.length}×{imageCost}). Списываем за каждый успешный пост.
+            Стоимость: {totalCost} токенов ({postsToProcess.length}×{imageCost}). Резервируем при запуске; за неудачные изображения возвращаем токены.
             После запуска окно закроется — прогресс будет показан над постами.
           </div>
         </div>
@@ -1936,6 +1964,7 @@ function ReviewStep({ tc, sessionId, posts, onReload, onPublishAll, onBack, onDo
     remaining: Math.max(0, (imgSk.next_threshold || 0) - (imgSk.period_count || 0)),
   } : null;
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ title: '', message_text: '', scheduled_at: '', inline_buttons: '', attach_type: '' });
   const [busyId, setBusyId] = useState(null);
@@ -2142,6 +2171,14 @@ function ReviewStep({ tc, sessionId, posts, onReload, onPublishAll, onBack, onDo
     setBatchProgress({ in_progress: true, total, generated: 0, failed: 0, tokens_charged: 0 });
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    api.get(`/ai-content/${tc}/session/${sessionId}/batch-progress`).then(p => {
+      if (!cancelled && p?.in_progress) setBatchProgress(p);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [tc, sessionId]);
+
   // Polling /batch-progress while batchProgress is active.
   useEffect(() => {
     if (!batchProgress?.in_progress) return undefined;
@@ -2164,9 +2201,11 @@ function ReviewStep({ tc, sessionId, posts, onReload, onPublishAll, onBack, onDo
           onReload();
         }
         if (!p.in_progress) {
+          finishAiRequest(`/ai-content/${tc}/session/${sessionId}/generate-images-all`);
+          refreshUser();
           showToast(
-            `Сгенерировано ${p.generated || 0}/${p.total || 0} фото (-${p.tokens_charged || 0} токенов)`,
-            'success',
+            `Готово ${p.generated || 0}/${p.total || 0} фото. Ошибок: ${p.failed || 0}. Списано ${p.tokens_charged || 0} токенов; за ошибки резерв возвращён.`,
+            p.failed ? 'info' : 'success',
           );
           onReload();
           try { onLevelsRefresh && onLevelsRefresh(); } catch {}
@@ -2522,12 +2561,14 @@ function DoneStep({ count, onGoToList, onReset }) {
 // =============================================================================
 export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
   const [step, setStep] = useState('start');
   const [loading, setLoading] = useState(false);
   const [pastSessions, setPastSessions] = useState([]);
   const [sessionId, setSessionId] = useState(null);
   const [posts, setPosts] = useState([]);
   const [genProgress, setGenProgress] = useState(null);
+  const [textResult, setTextResult] = useState(null);
   const [doneCount, setDoneCount] = useState(0);
   const [postsAvailable, setPostsAvailable] = useState(0);
   const [sessionPalette, setSessionPalette] = useState([]);
@@ -2647,7 +2688,14 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
         setProducts(sess.products || []);
         setPosts(data.posts || []);
         setSessionPalette(Array.isArray(sess.last_image_palette) ? sess.last_image_palette : []);
-        if ((data.posts || []).length > 0) {
+        setTextResult(null);
+        try {
+          const progress = await api.get(`/ai-content/${tc}/session/${s.id}/text-progress`);
+          if (progress?.success && progress.total > 0) setTextResult(progress);
+        } catch { /* Saved posts remain available if progress cannot be read. */ }
+        if (sess.status === 'generating') {
+          setStep('generating');
+        } else if ((data.posts || []).length > 0) {
           setStep('review');
           try { loadLevels(); } catch { /* ignore */ }
         } else {
@@ -2684,7 +2732,10 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
 
   const handleProductsNext = () => setStep('schedule');
 
+  const generationStarting = useRef(false);
   const handleGenerate = async () => {
+    if (generationStarting.current) return;
+    generationStarting.current = true;
     // Save schedule fields together with brief in case user changed posts_count
     setLoading(true);
     try {
@@ -2698,25 +2749,38 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
         second_post_time: schedule.second_post_time,
         start_date: schedule.start_date,
       });
-      setStep('generating');
       // Fire-and-forget: бэк сразу отдаёт {success, in_progress, total},
       // посты появляются по мере готовности. Ждём через polling.
-      const startRes = await api.post(`/ai-content/${tc}/session/${sessionId}/generate`);
+      const startRes = await contentPost(`/ai-content/${tc}/session/${sessionId}/generate`, {}, true);
       if (!startRes?.success) throw new Error(startRes?.error || 'Не удалось запустить генерацию');
 
+      setStep('generating');
       const totalExpected = startRes.total || 0;
-      setPosts([]);
+      refreshUser();
       setGenProgress({ generated: 0, failed: 0, total: totalExpected });
 
-      let lastSeenDone = 0;
-      let pollTimer = setInterval(async () => {
+      return; // setLoading(false) уже произойдёт когда polling закончит
+    } catch (e) {
+      showToast(e.message, 'error');
+      setStep('schedule');
+      setLoading(false);
+    } finally {
+      generationStarting.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (step !== 'generating' || !sessionId) return undefined;
+    let cancelled = false;
+    let lastSeenDone = 0;
+    const tick = async () => {
         try {
           const p = await api.get(`/ai-content/${tc}/session/${sessionId}/text-progress`);
-          if (!p?.success) return;
+          if (cancelled || !p?.success) return;
           setGenProgress({
             generated: p.generated || 0,
             failed: p.failed || 0,
-            total: p.total || totalExpected,
+            total: p.total || genProgress?.total || 0,
           });
           const done = (p.generated || 0) + (p.failed || 0);
           // Подтянем посты только когда количество выросло — иначе пустой запрос
@@ -2728,8 +2792,9 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
             } catch { /* ignore */ }
           }
           if (!p.in_progress) {
-            clearInterval(pollTimer);
-            pollTimer = null;
+            setTextResult(p);
+            finishAiRequest(`/ai-content/${tc}/session/${sessionId}/generate`);
+            refreshUser();
             try {
               const sd = await api.get(`/ai-content/${tc}/session/${sessionId}`);
               if (sd?.success) setPosts(sd.posts || []);
@@ -2737,20 +2802,17 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
             setLoading(false);
             setStep('review'); try { loadLevels(); } catch {}
             if ((p.failed || 0) > 0) {
-              showToast(`Готово: ${p.generated || 0}/${p.total || totalExpected} постов (${p.failed} с ошибкой)`, 'success');
+              showToast(`Готово: ${p.generated || 0}/${p.total || genProgress?.total || 0} постов. Ошибок: ${p.failed}. Списано ${p.tokens_charged || 0} токенов; за ошибки резерв возвращён.`, p.generated ? 'info' : 'error');
             } else {
               showToast(`Сгенерировано ${p.generated || 0} постов (-${p.tokens_charged || 0} токенов)`, 'success');
             }
           }
         } catch { /* ignore poll errors */ }
-      }, 1500);
-      return; // setLoading(false) уже произойдёт когда polling закончит
-    } catch (e) {
-      showToast(e.message, 'error');
-      setStep('schedule');
-      setLoading(false);
-    }
-  };
+    };
+    tick();
+    const timer = setInterval(tick, 1500);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [step, sessionId, tc, refreshUser, showToast]);
 
   const handlePublishAll = async () => {
     const res = await api.post(`/ai-content/${tc}/session/${sessionId}/publish-all`);
@@ -2767,6 +2829,7 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
     setProducts([]);
     setDoneCount(0);
     setSessionPalette([]);
+    setTextResult(null);
   };
 
   const handleGoToList = () => {
@@ -2847,6 +2910,13 @@ export default function AiContentTab({ tc, channelId, leadMagnets, onSwitchView 
           progress={genProgress}
           posts={posts}
         />
+      )}
+      {step === 'review' && (
+        textResult?.total > 0 && <div role="status" style={{ ...cardBase, padding: 16, marginBottom: 16 }}>
+          Готово: {textResult.generated || 0}/{textResult.total} постов. Ошибок: {textResult.failed || 0}.
+          {' '}Списано {textResult.tokens_charged || 0} токенов.
+          {textResult.failed > 0 && ' За ошибки резерв возвращён.'}
+        </div>
       )}
       {step === 'review' && (
         <ReviewStep

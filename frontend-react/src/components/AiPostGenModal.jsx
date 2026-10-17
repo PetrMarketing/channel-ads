@@ -5,6 +5,8 @@
  */
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { aiRequestKey, finishAiRequest } from '../services/aiRequest';
+import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { useToast } from './Toast';
 
@@ -30,6 +32,8 @@ function plurGen(n) {
 
 export default function AiPostGenModal({ isOpen, onClose, mode = 'text', tc, onSuccess }) {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
+  const submittingRef = useRef(false);
   const [prompt, setPrompt] = useState('');
   const [description, setDescription] = useState('');
   const [useStyle, setUseStyle] = useState(true);
@@ -67,11 +71,16 @@ export default function AiPostGenModal({ isOpen, onClose, mode = 'text', tc, onS
   };
 
   const submit = async () => {
+    if (submittingRef.current) return;
     const p = prompt.trim();
     if (!p) {
       showToast('Введите промт', 'error');
       return;
     }
+    submittingRef.current = true;
+    const scope = `post:${tc}:${mode}`;
+    const fileId = (f) => f ? [f.name, f.size, f.lastModified] : null;
+    const key = aiRequestKey(scope, { prompt: p, description, useStyle, format, file: fileId(file), refs: refs.map(fileId) });
     setBusy(true);
     try {
       if (mode === 'text') {
@@ -80,8 +89,9 @@ export default function AiPostGenModal({ isOpen, onClose, mode = 'text', tc, onS
         if (description.trim()) fd.append('description', description.trim());
         fd.append('use_channel_style', useStyle ? 'true' : 'false');
         if (file) fd.append('file', file);
-        const res = await api.upload(`/ai-post/${tc}/generate-text`, fd, 'POST');
+        const res = await api.upload(`/ai-post/${tc}/generate-text`, fd, 'POST', null, { 'Idempotency-Key': key });
         if (!res?.success) throw new Error(res?.error || 'Ошибка генерации');
+        finishAiRequest(scope);
         showToast(`Текст готов (-${res.tokens_charged} ИИт)`, 'success');
         onSuccess && onSuccess(res.message_text);
         onClose && onClose();
@@ -90,16 +100,20 @@ export default function AiPostGenModal({ isOpen, onClose, mode = 'text', tc, onS
         fd.append('prompt', p);
         fd.append('format', format);
         for (const r of refs) fd.append('refs', r);
-        const res = await api.upload(`/ai-post/${tc}/generate-image`, fd, 'POST');
+        const res = await api.upload(`/ai-post/${tc}/generate-image`, fd, 'POST', null, { 'Idempotency-Key': key });
         if (!res?.success) throw new Error(res?.error || 'Ошибка генерации');
+        finishAiRequest(scope);
         showToast(`Картинка готова (-${res.tokens_charged} ИИт)`, 'success');
         onSuccess && onSuccess(res.image_url);
         onClose && onClose();
       }
     } catch (e) {
+      finishAiRequest(scope, e);
       showToast(e.message || 'Ошибка', 'error');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
+      await refreshUser();
     }
   };
 

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { aiRequestKey, finishAiRequest } from '../../services/aiRequest';
 import { adminApi } from '../../services/adminApi';
 import {
   pageTitle, card, tableWrap, th, td, btnPrimary, btnOutline, btnDanger,
@@ -43,6 +44,8 @@ export default function AdminUserProfilePage() {
     }).catch(() => setTabData([]));
   }, [tab, userId]);
 
+  const adjustingTokens = useRef(false);
+
   if (!data) return <div style={emptyState}>Загрузка...</div>;
   const { user } = data;
 
@@ -68,17 +71,25 @@ export default function AdminUserProfilePage() {
   };
 
   const handleAdjustTokens = async () => {
+    if (adjustingTokens.current) return;
     const val = parseInt(tokensDelta, 10);
     if (!val) { alert('Укажите ненулевое значение'); return; }
+    const scope = `admin-tokens:${userId}`;
+    const payload = { tokens: val, reason: tokensReason };
+    adjustingTokens.current = true;
     try {
-      const res = await adminApi.post(`/users/${userId}/add-tokens`, {
-        tokens: val, reason: tokensReason,
+      const res = await adminApi.post(`/users/${userId}/add-tokens`, payload, {
+        headers: { 'Idempotency-Key': aiRequestKey(scope, payload) },
       });
+      finishAiRequest(scope);
       setData(prev => ({ ...prev, user: { ...prev.user, ai_tokens: res.after } }));
       setTokensDelta('');
       setTokensReason('');
     } catch (e) {
+      finishAiRequest(scope, e);
       alert(e?.message || 'Ошибка');
+    } finally {
+      adjustingTokens.current = false;
     }
   };
 

@@ -67,6 +67,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 await self.call(s)
             self.assertEqual(len(s.calls), 1)
 
+    async def test_explicit_temporary_model_outage_uses_backup(self):
+        body = {'error': {'code': 'http_error', 'message':
+            'Model gpt-5.4-mini is temporarily unavailable. Use another model instead.'}}
+        s = Session(Reply(400, body), Reply())
+        await self.call(s)
+        self.assertEqual(len(s.calls), 2)
+        self.assertEqual(s.calls[1][1]['json']['model'], 'openai/gpt-5.4-nano')
+
+    async def test_model_outage_does_not_mask_access_or_validation_errors(self):
+        for status, code, message in (
+            (403, 'http_error', 'Model gpt-5.4-mini is temporarily unavailable.'),
+            (400, 'access_denied', 'Model gpt-5.4-mini is temporarily unavailable.'),
+            (400, 'http_error', 'Model other is temporarily unavailable.'),
+            (400, 'http_error', 'Invalid request: temporarily unavailable'),
+        ):
+            s = Session(Reply(status, {'error': {'code': code, 'message': message}}))
+            with self.assertRaises(HTTPException):
+                await self.call(s)
+            self.assertEqual(len(s.calls), 1)
+
     async def test_empty_balance_falls_back_and_refill_restores_primary(self):
         s = Session(Reply(402, {'error': {'message': 'Insufficient balance'}}), Reply(), Reply())
         result = await self.call(s)

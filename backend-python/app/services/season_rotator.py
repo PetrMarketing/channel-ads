@@ -47,55 +47,28 @@ async def _award_one_place(prev_season_key: str, place: int, channel_id: int, us
     cfg = PLACE_REWARDS.get(place)
     if not cfg:
         return False
-    existing = await fetch_one(
-        "SELECT id FROM season_rewards WHERE season_key = $1 AND place = $2",
-        prev_season_key, place,
-    )
-    if existing:
-        return False  # уже выдали
-
-    tokens, days = cfg["tokens"], cfg["days"]
-
-    # 1) +N токенов пользователю
-    await execute(
-        "UPDATE users SET ai_tokens = COALESCE(ai_tokens, 0) + $1 WHERE id = $2",
-        tokens, user_id,
-    )
-
-    # 2) +M дней биллинга каналу
-    billing = await fetch_one(
-        "SELECT id, expires_at FROM channel_billing WHERE channel_id = $1",
-        channel_id,
-    )
-    now = datetime.utcnow()
-    if billing:
-        base = billing.get("expires_at")
-        if base and hasattr(base, "year"):
-            try:
-                anchor = base if base > now else now
-            except TypeError:
-                anchor = now
+    from . import ai_tokens
+    tokens,days=cfg['tokens'],cfg['days']
+    async with ai_tokens.transaction() as conn:
+        # Serialize extension even if separate seasons reward the same channel.
+        await conn.fetchval('SELECT id FROM channels WHERE id=$1 FOR UPDATE',channel_id)
+        awarded=await conn.fetchval("""INSERT INTO season_rewards
+            (season_key,place,channel_id,user_id,points_earned,tokens_granted,days_granted)
+            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(season_key,place) DO NOTHING RETURNING id""",
+            prev_season_key,place,channel_id,user_id,points,tokens,days)
+        if not awarded:
+            return False
+        await ai_tokens.credit(user_id,tokens,'season_reward',f'Награда сезона {prev_season_key}, место {place}',
+            key=f'season:{prev_season_key}:{place}',conn=conn)
+        billing=await conn.fetchrow('SELECT id,expires_at FROM channel_billing WHERE channel_id=$1 FOR UPDATE',channel_id)
+        base=billing['expires_at'] if billing else None
+        now=datetime.now(base.tzinfo) if base else datetime.utcnow()
+        new_expires=max(base,now)+timedelta(days=days) if base else now+timedelta(days=days)
+        if billing:
+            await conn.execute("UPDATE channel_billing SET plan='paid',expires_at=$1,status='active' WHERE id=$2",new_expires,billing['id'])
         else:
-            anchor = now
-        new_expires = anchor + timedelta(days=days)
-        await execute(
-            "UPDATE channel_billing SET plan = 'paid', expires_at = $1, status = 'active' WHERE id = $2",
-            new_expires, billing["id"],
-        )
-    else:
-        new_expires = now + timedelta(days=days)
-        await execute_returning_id(
-            "INSERT INTO channel_billing (channel_id, plan, status, max_users, billing_months, expires_at) "
-            "VALUES ($1, 'paid', 'active', 1, 0, $2) RETURNING id",
-            channel_id, new_expires,
-        )
-
-    # 3) Лог награды
-    await execute(
-        "INSERT INTO season_rewards (season_key, place, channel_id, user_id, points_earned, tokens_granted, days_granted) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (season_key, place) DO NOTHING",
-        prev_season_key, place, channel_id, user_id, points, tokens, days,
-    )
+            await conn.execute("""INSERT INTO channel_billing(channel_id,plan,status,max_users,billing_months,expires_at)
+                VALUES($1,'paid','active',1,0,$2)""",channel_id,new_expires)
     medal = "🥇" if place == 1 else "🥈" if place == 2 else "🥉"
     print(f"[SeasonRotator] {medal} {place} место за {prev_season_key}: канал «{title}» (id={channel_id}), очков={points}, +{tokens} ИИт, +{days} дней")
     return True

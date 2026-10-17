@@ -1,0 +1,8 @@
+{
+  "container_same": true,
+  "image_same": true,
+  "start_time_same": true,
+  "original_frontend_index_sha256": "8bb11306a9a952d7ad053ac91cee60360f8f7ed5481e0c188d5c7577dd8d5f97",
+  "original_backend_restart_performed": false,
+  "production_actions": false
+}

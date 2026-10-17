@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 from ..config import settings
+from ..services import ai_tokens
 from ..database import execute, fetch_one, fetch_all
 from ..middleware.auth import get_current_user
 from ..services.ai_openrouter import (
@@ -36,28 +37,12 @@ async def _get_owned_channel(tc: str, user_id: int) -> Optional[Dict[str, Any]]:
     return await get_channel_for_user(tc, user_id, "content")
 
 
-async def _charge(user_id: int, amount: int, action: str, description: str) -> None:
-    u = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user_id)
-    if not u or (u["ai_tokens"] or 0) < amount:
-        raise HTTPException(
-            status_code=402,
-            detail=f"Недостаточно ИИ токенов. Нужно {amount}, у вас {u['ai_tokens'] if u else 0}",
-        )
-    await execute("UPDATE users SET ai_tokens = ai_tokens - $1 WHERE id=$2", amount, user_id)
-    await execute(
-        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-        user_id, amount, action, description,
-    )
+async def _charge(user_id: int, amount: int, action: str, description: str):
+    return await ai_tokens.charge(user_id, amount, action, description)
 
 
-async def _refund(user_id: int, amount: int, reason: str) -> None:
-    if amount <= 0:
-        return
-    await execute("UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id=$2", amount, user_id)
-    await execute(
-        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-        user_id, -amount, "ai_post_refund", reason,
-    )
+async def _refund(user_id: int, operation_id, reason: str):
+    return await ai_tokens.refund(user_id, operation_id, reason, action='ai_post_refund')
 
 
 def _decode_text_file(filename: str, raw: bytes) -> str:
@@ -75,8 +60,10 @@ def _decode_text_file(filename: str, raw: bytes) -> str:
 
 
 @router.post("/{tc}/generate-text")
+@ai_tokens.recoverable_request
 async def generate_post_text(
     tc: str,
+    request: Request,
     prompt: str = Form(...),
     description: str = Form(""),
     use_channel_style: str = Form("false"),
@@ -138,28 +125,20 @@ async def generate_post_text(
     )
 
     cost = await skill_cost(channel["id"], "text")
-    await _charge(user["id"], cost, "ai_post_text", f"Генерация текста поста для «{channel.get('title', tc)}»")
+    operation_id, cached = await ai_tokens.begin(user["id"], cost, "ai_post_text",
+        f"Генерация текста поста для «{channel.get('title', tc)}»", request_key=request.headers.get('Idempotency-Key'), payload={'channel_id':channel['id'],'prompt':full_prompt})
+    if cached is not None:
+        return cached
 
-    text = ""
-    last_error = None
-    # Каскад моделей — если основной Sonnet 4 ответил пусто, пробуем альтернативу
-    for attempt_model in ("anthropic/claude-sonnet-4", "openai/gpt-4o-mini"):
-        try:
-            text = (await openrouter_chat(full_prompt, model=attempt_model) or "").strip()
-        except Exception as e:
-            last_error = str(e)
-            print(f"[ai-post] generate-text {attempt_model} EXC: {e}")
-            continue
-        if text:
-            if attempt_model != "anthropic/claude-sonnet-4":
-                print(f"[ai-post] fallback succeeded with {attempt_model}")
-            break
-        print(f"[ai-post] generate-text {attempt_model} returned empty; trying next")
-
-    if not text:
-        await _refund(user["id"], cost, f"Пустой ответ ИИ на генерацию поста (last_error={last_error})")
-        detail = "ИИ вернул пустой ответ. Попробуйте переформулировать запрос — например, добавьте больше контекста о теме поста, целевой аудитории и желаемой длине."
-        raise HTTPException(status_code=500, detail=detail)
+    try:
+        text = (await openrouter_chat(full_prompt, model='anthropic/claude-sonnet-4') or '').strip()
+        if not text:
+            raise HTTPException(502, 'ИИ вернул пустой текст')
+    except Exception as exc:
+        await _refund(user['id'], operation_id, 'Ошибка генерации текста поста')
+        if isinstance(exc, HTTPException):
+            raise HTTPException(exc.status_code, f'{exc.detail}. Токены возвращены.') from exc
+        raise HTTPException(503, 'Не удалось получить текст от ИИ. Токены возвращены; повторите позже.') from exc
 
     # Чистим возможные ```html обёртки
     if text.startswith("```html"):
@@ -178,6 +157,10 @@ async def generate_post_text(
     except Exception as e:
         print(f"[Achievements] track ai_text (post) skip: {e}")
 
+    if not text.strip():
+        await _refund(user['id'], operation_id, 'Пустой текст после обработки ответа')
+        raise HTTPException(502, 'ИИ вернул пустой текст. Токены возвращены.')
+
     # Сохраняем в "Мои файлы → Генерации текста"
     try:
         import json as _json
@@ -187,18 +170,22 @@ async def generate_post_text(
             "use_channel_style": use_style,
             "has_description": bool(description and description.strip()),
         }
-        await execute(
-            """INSERT INTO ai_generations (user_id, channel_id, kind, prompt, result_text, tokens_charged, metadata)
-               VALUES ($1, $2, 'text', $3, $4, $5, $6::jsonb)""",
-            user["id"], channel["id"], prompt, text, cost, _json.dumps(meta, ensure_ascii=False),
-        )
+        async with ai_tokens.transaction() as conn:
+            await conn.execute(
+                """INSERT INTO ai_generations (user_id, channel_id, kind, prompt, result_text, tokens_charged, metadata)
+                   VALUES ($1, $2, 'text', $3, $4, $5, $6::jsonb)""",
+                user["id"], channel["id"], prompt, text, cost, _json.dumps(meta, ensure_ascii=False),
+            )
+            await ai_tokens.succeed(operation_id, {"success": True, "message_text": text, "tokens_charged": cost}, conn=conn)
     except Exception as e:
-        print(f"[ai-post] save generation history (text) failed: {e}")
+        await _refund(user['id'], operation_id, 'Не удалось сохранить результат генерации')
+        raise HTTPException(503, 'Не удалось сохранить результат. Токены возвращены; повторите позже.') from e
 
     return {"success": True, "message_text": text, "tokens_charged": cost}
 
 
 @router.post("/{tc}/generate-image")
+@ai_tokens.recoverable_request
 async def generate_post_image(
     tc: str,
     request: Request,
@@ -265,7 +252,10 @@ async def generate_post_image(
     )
 
     cost = await skill_cost(channel["id"], "image")
-    await _charge(user["id"], cost, "ai_post_image", f"Генерация изображения для поста «{channel.get('title', tc)}»")
+    operation_id, cached = await ai_tokens.begin(user["id"], cost, "ai_post_image",
+        f"Генерация изображения для поста «{channel.get('title', tc)}»", request_key=request.headers.get('Idempotency-Key'), payload={'channel_id':channel['id'],'prompt':enhanced,'references':ref_b64_list})
+    if cached is not None:
+        return cached
 
     try:
         image_result = await openrouter_image_gen(enhanced, ref_b64_list or None)
@@ -274,10 +264,10 @@ async def generate_post_image(
         out_path = os.path.join(settings.UPLOAD_DIR, out_name)
         await save_image_result(image_result, out_path)
     except HTTPException:
-        await _refund(user["id"], cost, "Ошибка генерации изображения для поста")
+        await _refund(user["id"], operation_id, "Ошибка генерации изображения для поста")
         raise
     except Exception as e:
-        await _refund(user["id"], cost, f"Ошибка генерации изображения для поста: {e}")
+        await _refund(user["id"], operation_id, f"Ошибка генерации изображения для поста: {e}")
         raise HTTPException(status_code=500, detail=f"Ошибка генерации изображения: {e}")
 
     image_url = f"/uploads/{out_name}"
@@ -298,13 +288,16 @@ async def generate_post_image(
             "format": image_format,
             "refs_count": len(ref_b64_list),
         }
-        await execute(
-            """INSERT INTO ai_generations (user_id, channel_id, kind, prompt, result_file_path, tokens_charged, metadata)
-               VALUES ($1, $2, 'image', $3, $4, $5, $6::jsonb)""",
-            user["id"], channel["id"], prompt, image_url, cost, _json.dumps(meta, ensure_ascii=False),
-        )
+        async with ai_tokens.transaction() as conn:
+            await conn.execute(
+                """INSERT INTO ai_generations (user_id, channel_id, kind, prompt, result_file_path, tokens_charged, metadata)
+                   VALUES ($1, $2, 'image', $3, $4, $5, $6::jsonb)""",
+                user["id"], channel["id"], prompt, image_url, cost, _json.dumps(meta, ensure_ascii=False),
+            )
+            await ai_tokens.succeed(operation_id, {"success": True, "image_url": image_url, "tokens_charged": cost, "format": image_format}, conn=conn)
     except Exception as e:
-        print(f"[ai-post] save generation history (image) failed: {e}")
+        await _refund(user['id'], operation_id, 'Не удалось сохранить результат генерации')
+        raise HTTPException(503, 'Не удалось сохранить результат. Токены возвращены; повторите позже.') from e
 
     return {
         "success": True,

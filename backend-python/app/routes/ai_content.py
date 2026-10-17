@@ -3,14 +3,12 @@
 Phase 1: текстовая генерация постов.
 Phase 2: фотобанк + генерация иллюстраций к постам (per-post + батч).
 """
-import asyncio
 import base64
 import csv
 import io
 import json as json_mod
 import os
 import secrets
-import time
 from datetime import datetime, timedelta, date, timezone
 
 try:
@@ -22,6 +20,7 @@ except Exception:  # pragma: no cover — fallback на жёсткий +3
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from typing import Any, Dict, Optional, List
 
+from ..services import ai_tokens, ai_content_jobs
 from ..config import settings
 from ..database import execute, execute_returning_id, fetch_all, fetch_one
 from ..middleware.auth import get_current_user
@@ -40,16 +39,6 @@ router = APIRouter()
 # =============================================================================
 TOKENS_PROMPT_GEN = 1
 TOKENS_IMAGE_GEN = 10
-
-
-# =============================================================================
-# Прогресс батчевой генерации картинок (in-memory, per-process)
-# =============================================================================
-_BATCH_PROGRESS: Dict[int, Dict[str, Any]] = {}
-# Прогресс per-post text generation. Frontend опрашивает /text-progress, при
-# каждом инкременте generated подтягивает GET /session/{id} → новые посты
-# проявляются в UI один за другим.
-_TEXT_PROGRESS: Dict[int, Dict[str, Any]] = {}
 
 
 # =============================================================================
@@ -869,27 +858,14 @@ def _compute_scheduled_at(start_date: date, offset_days: int, slot_idx: int,
 
 
 @router.post("/{tc}/session/{session_id}/generate")
-async def generate_posts(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
-    """Per-post fire-and-forget генерация. Возвращается за <1с со стартовым
-    статусом, реальные посты появляются по мере готовности — фронт опрашивает
-    /text-progress и подгружает session при инкременте."""
+async def generate_posts(tc: str, session_id: int, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
+    """Reserve a durable batch; preserve existing posts and poll /text-progress."""
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
         raise HTTPException(status_code=404, detail="Канал не найден")
     session = await _get_session(session_id, user["id"], channel["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
-
-    # Idempotency guard — если генерация для этой сессии уже идёт, не запускаем
-    # второй раннер (двойной клик / retry привели бы к двойным списаниям).
-    existing_tp = _TEXT_PROGRESS.get(session_id)
-    if existing_tp and existing_tp.get("in_progress"):
-        return {
-            "success": True,
-            "in_progress": True,
-            "total": existing_tp.get("total", 0),
-            "already_running": True,
-        }
 
     if not session.get("topic"):
         raise HTTPException(status_code=400, detail="Заполните бриф (тематика канала)")
@@ -899,163 +875,28 @@ async def generate_posts(tc: str, session_id: int, user: Dict[str, Any] = Depend
         raise HTTPException(status_code=400, detail="Загрузите образец стиля постов")
 
     posts_count = int(session.get("posts_count") or 30)
-    # Динамическая цена: базовая стоимость поста с уровня (skill='text'),
-    # дальше — скидка за объём через calc_session_cost.
-    from ..services.channel_levels import skill_cost as _skill_cost, track_skill as _track_skill
-    base_per_post = await _skill_cost(channel["id"], "text")
-    total_cost = calc_session_cost(posts_count, base_per_post)
-    cost_per_post = max(1, (total_cost + posts_count - 1) // posts_count)
-
-    # Pre-check баланса на полную стоимость, но списание per-success в раннере.
-    u = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user["id"])
-    if not u or (u["ai_tokens"] or 0) < total_cost:
-        raise HTTPException(
-            status_code=402,
-            detail=f"Недостаточно ИИ токенов. Нужно {total_cost}, у вас {u['ai_tokens'] if u else 0}",
-        )
-
-    await execute(
-        "UPDATE ai_content_sessions SET status='generating', tokens_charged=0, updated_at=NOW() WHERE id=$1",
-        session_id,
-    )
-
-    # Чистим старые посты (если повторная генерация)
-    await execute("DELETE FROM ai_content_session_posts WHERE session_id=$1", session_id)
-
-    # Распределение по дням (как в старом коде, но детерминированно).
-    posts_per_day = max(1, (posts_count + 29) // 30)
-    start_date = session.get("start_date")
-    first_time = session.get("first_post_time") or "10:00"
-    second_time = session.get("second_post_time") or None
-
-    system_prompt = _build_system_prompt()
-    channel_label = channel.get("title") or channel.get("id")
-
-    _TEXT_PROGRESS[session_id] = {
-        "total": posts_count,
-        "generated": 0,
-        "failed": 0,
-        "tokens_charged": 0,
-        "in_progress": True,
-        "started_at": time.time(),
-    }
-
-    # ИСТОРИЯ КАНАЛА: уже опубликованные посты за последние 60 дней —
-    # чтобы новая генерация не дублировала старые темы. Каждый раз когда
-    # юзер «Сгенерировать заново» — модель видит чем уже было.
-    historical_titles = []
-    try:
-        recent_rows = await fetch_all(
-            """SELECT title, message_text FROM content_posts
-               WHERE channel_id = $1
-                 AND (status = 'published' OR status = 'scheduled')
-                 AND created_at > NOW() - INTERVAL '60 days'
-               ORDER BY created_at DESC LIMIT 40""",
-            channel["id"],
-        )
-        for r in recent_rows:
-            t = (r.get("title") or "").strip()
-            if not t:
-                # Если title пуст — берём первые 80 символов message_text без HTML
-                txt = (r.get("message_text") or "").strip()
-                import re as _re
-                t = _re.sub(r'<[^>]+>', '', txt)[:80].strip()
-            if t:
-                historical_titles.append(t)
-    except Exception as e:
-        print(f"[ai-content] history fetch error: {e}")
-
-    async def _runner():
-        # prior_outlines включает И прошлые посты канала (как историю),
-        # И новые сгенерированные в текущей сессии. Sonnet видит весь контекст.
-        prior_outlines: list = [
-            {"title": t, "rubric": "ИЗ ИСТОРИИ КАНАЛА (не повторяй)", "goal_type": ""}
-            for t in historical_titles
-        ]
-        gen_count = 0
-        fail_count = 0
-        charged_total = 0
-        try:
-            for i in range(posts_count):
-                day_offset = min(29, i // posts_per_day)
-                slot_idx = i % posts_per_day
-                user_prompt = _build_user_prompt_single(
-                    session, i, posts_count, prior_outlines,
-                    day_offset, slot_idx, posts_per_day,
-                )
-                full_prompt = system_prompt + "\n\n" + user_prompt
-                try:
-                    content = await openrouter_chat(full_prompt, model="anthropic/claude-sonnet-4")
-                    item = _parse_one_post(content)
-                    if not item or not (item.get("message_text") or "").strip():
-                        raise RuntimeError("Невалидный или пустой ответ модели")
-                    sched_at = _compute_scheduled_at(start_date, day_offset, slot_idx, first_time, second_time)
-                    await execute_returning_id(
-                        """INSERT INTO ai_content_session_posts
-                           (session_id, sort_order, title, message_text, cta, goal_type, rubric, scheduled_at)
-                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id""",
-                        session_id, i,
-                        (item.get("title") or "")[:300],
-                        item.get("message_text") or "",
-                        (item.get("cta") or "")[:300],
-                        (item.get("goal_type") or "")[:20],
-                        (item.get("rubric") or "")[:100],
-                        sched_at,
-                    )
-                    await _charge_tokens(
-                        user["id"], cost_per_post, "ai_content_post",
-                        f"Пост #{i+1}/{posts_count} для канала {channel_label}",
-                    )
-                    try:
-                        await _track_skill(channel["id"], "text", 1)
-                    except Exception as te:
-                        print(f"[Levels] track text skip: {te}")
-                    try:
-                        from ..services.achievements import track_event as _ach_track
-                        await _ach_track(channel["id"], "ai_text", 1)
-                    except Exception as ae:
-                        print(f"[Achievements] track text skip: {ae}")
-                    charged_total += cost_per_post
-                    gen_count += 1
-                    prior_outlines.append({
-                        "title": item.get("title"),
-                        "rubric": item.get("rubric"),
-                        "goal_type": item.get("goal_type"),
-                    })
-                except Exception as e:
-                    fail_count += 1
-                    print(f"[ai-content] post {i+1}/{posts_count} failed sid={session_id}: {type(e).__name__}: {e}")
-                # Обновляем прогресс после каждого поста (успех/неудача)
-                bp = _TEXT_PROGRESS.get(session_id)
-                if bp is not None:
-                    bp["generated"] = gen_count
-                    bp["failed"] = fail_count
-                    bp["tokens_charged"] = charged_total
-        except Exception as e:
-            print(f"[ai-content] text runner exception sid={session_id}: {type(e).__name__}: {e}")
-        finally:
-            try:
-                final_status = "generated" if gen_count > 0 else "draft"
-                await execute(
-                    "UPDATE ai_content_sessions SET status=$1, tokens_charged=$2, updated_at=NOW() WHERE id=$3",
-                    final_status, charged_total, session_id,
-                )
-            except Exception as e:
-                print(f"[ai-content] final status save failed sid={session_id}: {e}")
-            bp = _TEXT_PROGRESS.get(session_id)
-            if bp is not None:
-                bp["in_progress"] = False
-                bp["generated"] = gen_count
-                bp["failed"] = fail_count
-                bp["tokens_charged"] = charged_total
-
-    asyncio.create_task(_runner())
-
-    return {
-        "success": True,
-        "in_progress": True,
-        "total": posts_count,
-    }
+    if not 15 <= posts_count <= 60:
+        raise HTTPException(400,"Количество постов: от 15 до 60. Обновите бриф.")
+    from ..services.channel_levels import skill_cost
+    total_cost = calc_session_cost(posts_count, await skill_cost(channel['id'], 'text'))
+    existing = await fetch_one('SELECT COALESCE(MAX(sort_order),-1)+1 AS next_order FROM ai_content_session_posts WHERE session_id=$1',session_id)
+    history = await fetch_all("""SELECT title,rubric,goal_type FROM ai_content_session_posts
+                              WHERE session_id=$1 ORDER BY sort_order DESC LIMIT 100""",session_id)
+    published = await fetch_all("""SELECT title FROM content_posts WHERE channel_id=$1
+        AND status IN ('published','scheduled') AND created_at>NOW()-INTERVAL '60 days'
+        ORDER BY created_at DESC LIMIT 40""",channel['id'])
+    snapshot = dict(session)
+    if snapshot.get('start_date'):
+        snapshot['start_date'] = snapshot['start_date'].isoformat()
+    # Fingerprint the stable request, not counters or dynamic skill prices.
+    snapshot = {k:snapshot.get(k) for k in ('topic','goal_sales','goal_warmup','goal_activity',
+        'style_text','products','posts_count','first_post_time','second_post_time','start_date')}
+    job_id = await ai_content_jobs.start(session_id,user['id'],channel['id'],'text',
+        {'session':snapshot,'history':[dict(r) for r in history]+[dict(r) for r in published]},
+        [{'cost':total_cost//posts_count+(i<total_cost%posts_count),'sort_order':existing['next_order']+i}
+         for i in range(posts_count)],request.headers.get('Idempotency-Key'))
+    ai_content_jobs.spawn(job_id)
+    return await ai_content_jobs.progress(session_id,user['id'],'text',job_id=job_id)
 
 
 @router.get("/{tc}/session/{session_id}/text-progress")
@@ -1068,17 +909,9 @@ async def get_text_progress(
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
         raise HTTPException(status_code=404, detail="Канал не найден")
-    progress = _TEXT_PROGRESS.get(session_id)
-    if not progress:
-        return {
-            "success": True,
-            "in_progress": False,
-            "total": 0,
-            "generated": 0,
-            "failed": 0,
-            "tokens_charged": 0,
-        }
-    return {"success": True, **progress}
+    if not await _get_session(session_id,user['id'],channel['id']):
+        raise HTTPException(404,'Сессия не найдена')
+    return await ai_content_jobs.progress(session_id,user['id'],'text')
 
 
 # =============================================================================
@@ -1507,35 +1340,6 @@ def _format_palette(palette) -> str:
     return ", ".join(str(c) for c in palette if c)
 
 
-async def _charge_tokens(user_id: int, amount: int, action: str, description: str):
-    """Списывает токены атомарно. Бросает 402 если недостаточно."""
-    from ..database import get_pool
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            cur = await conn.fetchrow("SELECT ai_tokens FROM users WHERE id=$1 FOR UPDATE", user_id)
-            if not cur or (cur["ai_tokens"] or 0) < amount:
-                raise HTTPException(
-                    status_code=402,
-                    detail=f"Недостаточно ИИ токенов. Нужно {amount}, у вас {cur['ai_tokens'] if cur else 0}",
-                )
-            await conn.execute("UPDATE users SET ai_tokens = ai_tokens - $1 WHERE id=$2", amount, user_id)
-            await conn.execute(
-                "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-                user_id, amount, action, description,
-            )
-
-
-async def _refund_tokens(user_id: int, amount: int, reason: str):
-    if amount <= 0:
-        return
-    await execute("UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id=$2", amount, user_id)
-    await execute(
-        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-        user_id, -amount, "ai_content_refund", reason,
-    )
-
-
 async def _build_image_prompt(
     post_text: str,
     mode: str,
@@ -1727,35 +1531,30 @@ async def generate_image_prompt(
         if ref:
             photo_description = ref.get("description") or ""
 
-    await _charge_tokens(
-        user["id"], TOKENS_PROMPT_GEN, "ai_content_image_prompt",
-        f"Промт для иллюстрации к посту #{pid}",
-    )
+    async with ai_tokens.singleflight(f'content-session:{sid}') as conn:
+        await ai_content_jobs.ensure_idle(sid)
+        op, replay = await ai_tokens.begin(user['id'],TOKENS_PROMPT_GEN,'ai_content_image_prompt',
+            f'Промпт к посту #{pid}',request_key=request.headers.get('Idempotency-Key'),
+            payload={'sid':sid,'pid':pid,'body':body})
+        if replay is not None:
+            return replay
+        try:
+            prompt_text = await _build_image_prompt(post.get('message_text') or '',mode,palette,photo_description,image_format)
+            if not prompt_text or not prompt_text.strip():
+                raise ValueError('Пустой промпт')
+            result = {'success':True,'prompt':prompt_text,'tokens_charged':TOKENS_PROMPT_GEN}
+            async with conn.transaction():
+                saved = await conn.fetchval('UPDATE ai_content_session_posts SET generated_image_prompt=$1,\n                    updated_at=NOW() WHERE id=$2 AND session_id=$3 RETURNING id',prompt_text,pid,sid)
+                if not saved:
+                    raise ValueError('Пост удалён')
+                if palette:
+                    await conn.execute('UPDATE ai_content_sessions SET last_image_palette=$1 WHERE id=$2',json_mod.dumps(palette),sid)
+                await ai_tokens.succeed(op,result,conn=conn)
+            return result
+        except Exception:
+            await ai_tokens.refund(user['id'],op,'Ошибка генерации промпта')
+            raise HTTPException(502,'Не удалось создать промпт. Токены возвращены; попробуйте снова.')
 
-    try:
-        prompt_text = await _build_image_prompt(
-            post.get("message_text") or "",
-            mode, palette, photo_description, image_format,
-        )
-    except Exception as e:
-        await _refund_tokens(user["id"], TOKENS_PROMPT_GEN, f"Ошибка генерации промпта поста #{pid}")
-        raise HTTPException(status_code=500, detail=f"Ошибка генерации промпта: {e}")
-
-    if not prompt_text:
-        await _refund_tokens(user["id"], TOKENS_PROMPT_GEN, f"Пустой промпт для поста #{pid}")
-        raise HTTPException(status_code=500, detail="ИИ вернул пустой промпт")
-
-    await execute(
-        "UPDATE ai_content_session_posts SET generated_image_prompt=$1, updated_at=NOW() WHERE id=$2",
-        prompt_text, pid,
-    )
-    # Запоминаем палитру в сессии — подставится в следующие генерации
-    if palette:
-        await execute(
-            "UPDATE ai_content_sessions SET last_image_palette=$1, updated_at=NOW() WHERE id=$2",
-            json_mod.dumps(palette, ensure_ascii=False), sid,
-        )
-    return {"success": True, "prompt": prompt_text, "tokens_charged": TOKENS_PROMPT_GEN}
 
 
 async def _do_image_generation_for_post(
@@ -1768,6 +1567,7 @@ async def _do_image_generation_for_post(
     image_format: str,
     palette: list,
     reference_photo_id: Optional[int] = None,
+    operation_id=None,
 ) -> str:
     """Генерирует и сохраняет изображение, обновляет post-row.
     Возвращает image URL (/uploads/...). Бросает HTTPException при ошибке.
@@ -1831,22 +1631,27 @@ async def _do_image_generation_for_post(
 
     image_url = f"/uploads/{out_name}"
 
-    await execute(
-        """UPDATE ai_content_session_posts
-           SET generated_image_url=$1,
-               generated_image_prompt=$2,
-               generated_image_mode=$3,
-               generated_image_format=$4,
-               generated_image_palette=$5,
-               file_path=$6,
-               file_type='photo',
-               attach_type='photo',
-               updated_at=NOW()
-           WHERE id=$7""",
-        image_url, prompt, mode, image_format,
-        json_mod.dumps(palette or [], ensure_ascii=False),
-        out_path, post["id"],
-    )
+    async with ai_tokens.transaction() as conn:
+        saved = await conn.fetchval(
+            """UPDATE ai_content_session_posts
+               SET generated_image_url=$1,
+                   generated_image_prompt=$2,
+                   generated_image_mode=$3,
+                   generated_image_format=$4,
+                   generated_image_palette=$5,
+                   file_path=$6,
+                   file_type='photo',
+                   attach_type='photo',
+                   updated_at=NOW()
+               WHERE id=$7 RETURNING id""",
+            image_url, prompt, mode, image_format,
+            json_mod.dumps(palette or [], ensure_ascii=False),
+            out_path, post["id"],
+        )
+        if not saved:
+            raise ValueError('Пост удалён до сохранения изображения')
+        if operation_id:
+            await ai_tokens.succeed(operation_id,{'success':True,'image_url':image_url},conn=conn)
     return image_url
 
 
@@ -1895,48 +1700,32 @@ async def generate_image_for_post(
     from ..services.channel_levels import skill_cost as _skill_cost, track_skill as _track_skill
     img_cost = await _skill_cost(channel["id"], "image")
 
-    await _charge_tokens(
-        user["id"], img_cost, "ai_content_image",
-        f"Иллюстрация к посту #{pid}",
-    )
-
-    try:
-        image_url = await _do_image_generation_for_post(
-            user["id"], channel["id"], sid, dict(post),
-            prompt, mode, image_format, palette, ref_photo_id,
-        )
-    except HTTPException as e:
-        await _refund_tokens(user["id"], img_cost, f"Ошибка генерации иллюстрации поста #{pid}")
-        raise
-    except Exception as e:
-        await _refund_tokens(user["id"], img_cost, f"Ошибка генерации иллюстрации поста #{pid}")
-        raise HTTPException(status_code=500, detail=f"Ошибка генерации изображения: {e}")
-
-    try:
-        # Регенерация платной картинки — тоже считается за image
-        await _track_skill(channel["id"], "image", 1)
-    except Exception as te:
-        print(f"[Levels] track image skip: {te}")
-    try:
-        from ..services.achievements import track_event as _ach_track
-        await _ach_track(channel["id"], "ai_image", 1)
-    except Exception as ae:
-        print(f"[Achievements] track image skip: {ae}")
-
-    # Запоминаем палитру в сессии — подставится в следующие генерации
-    if palette:
-        await execute(
-            "UPDATE ai_content_sessions SET last_image_palette=$1, updated_at=NOW() WHERE id=$2",
-            json_mod.dumps(palette, ensure_ascii=False), sid,
-        )
-
-    fresh = await fetch_one("SELECT * FROM ai_content_session_posts WHERE id=$1", pid)
-    return {
-        "success": True,
-        "image_url": image_url,
-        "tokens_charged": img_cost,
-        "post": _serialize_post(fresh),
-    }
+    async with ai_tokens.singleflight(f'content-session:{sid}') as conn:
+        await ai_content_jobs.ensure_idle(sid)
+        op, replay = await ai_tokens.begin(user['id'],img_cost,'ai_content_image',f'Иллюстрация #{pid}',
+            request_key=request.headers.get('Idempotency-Key'),payload={'sid':sid,'pid':pid,'body':body})
+        if replay is not None:
+            return replay
+        try:
+            # All post metadata, palette, result and payment commit together.
+            async with conn.transaction():
+                image_url = await _do_image_generation_for_post(user['id'],channel['id'],sid,dict(post),
+                    prompt,mode,image_format,palette,ref_photo_id,operation_id=op)
+                if palette:
+                    await conn.execute('UPDATE ai_content_sessions SET last_image_palette=$1 WHERE id=$2',json_mod.dumps(palette),sid)
+                fresh = await fetch_one('SELECT * FROM ai_content_session_posts WHERE id=$1',pid)
+                result = {'success':True,'image_url':image_url,'tokens_charged':img_cost,'post':_serialize_post(fresh)}
+                await conn.execute('UPDATE ai_token_operations SET result=$2::jsonb WHERE id=$1',op,json_mod.dumps(result,default=str))
+        except Exception:
+            await ai_tokens.refund(user['id'],op,'Ошибка генерации иллюстрации')
+            raise HTTPException(502,'Не удалось создать изображение. Токены возвращены; попробуйте снова.')
+        try:
+            await _track_skill(channel['id'],'image',1)
+            from ..services.achievements import track_event
+            await track_event(channel['id'],'ai_image',1)
+        except Exception:
+            pass
+        return result
 
 
 @router.post("/{tc}/session/{sid}/generate-images-all")
@@ -1944,29 +1733,13 @@ async def generate_images_all(
     tc: str, sid: int, request: Request,
     user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Батч: сгенерировать иллюстрации ко всем постам сессии без картинок.
-    Списывает 10 токенов за КАЖДЫЙ успешно сгенерированный пост (per-success).
-    Сначала проверяем, что у пользователя хватит токенов на ВСЕ посты.
-    """
+    """Reserve the missing images atomically; failed items refund their own charge."""
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
         raise HTTPException(status_code=404, detail="Канал не найден")
     session = await _get_session(sid, user["id"], channel["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
-
-    # Idempotency guard — если батч для этой сессии уже идёт, не запускаем
-    # второй раннер (раньше двойной клик / retry на фронте приводил к тому,
-    # что один и тот же пост обрабатывался 2-4 раза и за каждый списывалось
-    # 10 токенов). Возвращаем успех, фронт продолжит polling существующего.
-    existing_bp = _BATCH_PROGRESS.get(sid)
-    if existing_bp and existing_bp.get("in_progress"):
-        return {
-            "success": True,
-            "in_progress": True,
-            "total": existing_bp.get("total", 0),
-            "already_running": True,
-        }
 
     body = await request.json()
     image_format = (body.get("format") or "1:1").strip()
@@ -1999,161 +1772,15 @@ async def generate_images_all(
            ORDER BY sort_order, id""",
         sid,
     )
-    if not posts:
-        return {"success": True, "generated_count": 0, "failed_count": 0, "results": []}
-
     from ..services.channel_levels import skill_cost as _skill_cost, track_skill as _track_skill
     img_cost = await _skill_cost(channel["id"], "image")
-    total_needed = img_cost * len(posts)
-    u = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user["id"])
-    if not u or (u["ai_tokens"] or 0) < total_needed:
-        raise HTTPException(
-            status_code=402,
-            detail=f"Недостаточно ИИ токенов. Нужно {total_needed} ({len(posts)}×{img_cost}), у вас {u['ai_tokens'] if u else 0}",
-        )
-
-    photos = await fetch_all(
-        "SELECT * FROM ai_content_photos WHERE user_id=$1 AND channel_id=$2 ORDER BY created_at DESC",
-        user["id"], channel["id"],
-    )
-    photos_list = [dict(p) for p in photos]
-    # Если пользователь выбрал конкретные фото — фильтруем банк
-    if selected_photo_ids:
-        photos_list = [p for p in photos_list if p.get("id") in selected_photo_ids]
-    has_photos = len(photos_list) > 0
-
-    results = []
-    generated = 0
-    failed = 0
-    total_charged = 0
-
-    # Инициализируем прогресс для polling-эндпоинта
-    _BATCH_PROGRESS[sid] = {
-        "total": len(posts),
-        "generated": 0,
-        "failed": 0,
-        "in_progress": True,
-        "started_at": time.time(),
-    }
-
-    sem = asyncio.Semaphore(2)
-
-    async def process_post(p_dict):
-        nonlocal generated, failed, total_charged
-        post_id = p_dict["id"]
-        async with sem:
-            try:
-                # Решаем режим
-                if default_mode == "auto":
-                    mode_word = await _decide_image_mode(
-                        p_dict.get("message_text") or "", has_photos, False,
-                    )
-                    if mode_word == "photo" and has_photos:
-                        mode = "photo"
-                    elif mode_word == "collage":
-                        mode = "text"  # Без скриншотов в батче — фоллбэк
-                    else:
-                        mode = "text"
-                elif default_mode in ("text", "photo", "collage"):
-                    mode = default_mode if (default_mode != "photo" or has_photos) else "text"
-                else:
-                    mode = "text"
-
-                ref_photo_id = None
-                photo_description = None
-                if mode == "photo" and photos_list:
-                    pick = await _pick_best_photo(p_dict.get("message_text") or "", photos_list)
-                    if pick:
-                        ref_photo_id = pick["id"]
-                        photo_description = pick.get("description") or ""
-
-                prompt = await _build_image_prompt(
-                    p_dict.get("message_text") or "",
-                    mode, palette, photo_description, image_format,
-                )
-                if not prompt:
-                    raise RuntimeError("Пустой промт")
-
-                image_url = await _do_image_generation_for_post(
-                    user["id"], channel["id"], sid, p_dict,
-                    prompt, mode, image_format, palette, ref_photo_id,
-                )
-
-                # Списываем за успех (динамическая цена по уровню)
-                await execute("UPDATE users SET ai_tokens = ai_tokens - $1 WHERE id=$2",
-                              img_cost, user["id"])
-                await execute(
-                    "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-                    user["id"], img_cost, "ai_content_image_batch",
-                    f"Батч-иллюстрация к посту #{post_id}",
-                )
-                try:
-                    await _track_skill(channel["id"], "image", 1)
-                except Exception as te:
-                    print(f"[Levels] track image batch skip: {te}")
-                try:
-                    from ..services.achievements import track_event as _ach_track
-                    await _ach_track(channel["id"], "ai_image", 1)
-                except Exception as ae:
-                    print(f"[Achievements] track image batch skip: {ae}")
-                total_charged += img_cost
-                generated += 1
-                results.append({"post_id": post_id, "image_url": image_url, "mode": mode})
-                # Атомарный snapshot для polling — frontend сразу подменит
-                # картинку на конкретном посте, не дожидаясь окончания батча.
-                bp = _BATCH_PROGRESS.get(sid)
-                if bp is not None:
-                    bp["generated"] = generated
-                    bp["results"] = list(results)
-            except HTTPException as e:
-                failed += 1
-                results.append({"post_id": post_id, "error": e.detail})
-                bp = _BATCH_PROGRESS.get(sid)
-                if bp is not None:
-                    bp["failed"] = failed
-                    bp["results"] = list(results)
-            except Exception as e:
-                failed += 1
-                results.append({"post_id": post_id, "error": str(e)})
-                bp = _BATCH_PROGRESS.get(sid)
-                if bp is not None:
-                    bp["failed"] = failed
-                    bp["results"] = list(results)
-
-    # Fire-and-forget. Возвращаем 202 сразу — батч из 10+ изображений запросто
-    # выходит за nginx proxy_read_timeout=300с и фронт ловит 504. Прогресс,
-    # финальные счётчики и список сгенерированных результатов фронт читает из
-    # /batch-progress (он уже опрашивается в UI каждые 1500мс).
-    async def _runner():
-        try:
-            await asyncio.gather(*[process_post(dict(p)) for p in posts])
-        except Exception as e:
-            print(f"[ai-content] batch runner exception sid={sid}: {type(e).__name__}: {e}")
-        finally:
-            bp = _BATCH_PROGRESS.get(sid)
-            if bp is not None:
-                bp["in_progress"] = False
-                bp["generated"] = generated
-                bp["failed"] = failed
-                bp["tokens_charged"] = total_charged
-                bp["results"] = results
-            # Запоминаем палитру в сессии — подставится в следующие генерации
-            if palette:
-                try:
-                    await execute(
-                        "UPDATE ai_content_sessions SET last_image_palette=$1, updated_at=NOW() WHERE id=$2",
-                        json_mod.dumps(palette, ensure_ascii=False), sid,
-                    )
-                except Exception as e:
-                    print(f"[ai-content] palette save failed sid={sid}: {e}")
-
-    asyncio.create_task(_runner())
-
-    return {
-        "success": True,
-        "in_progress": True,
-        "total": len(posts),
-    }
+    photos = await fetch_all('SELECT * FROM ai_content_photos WHERE user_id=$1 AND channel_id=$2 ORDER BY id',user['id'],channel['id'])
+    photos_list = [dict(p) for p in photos if not selected_photo_ids or p['id'] in selected_photo_ids]
+    job_id = await ai_content_jobs.start(sid,user['id'],channel['id'],'images',
+        {'format':image_format,'palette':palette,'default_mode':default_mode,'photos':photos_list,'photo_ids':sorted(selected_photo_ids)},
+        [{'post_id':p['id'],'cost':img_cost} for p in posts],request.headers.get('Idempotency-Key'))
+    ai_content_jobs.spawn(job_id)
+    return await ai_content_jobs.progress(sid,user['id'],'images',job_id=job_id)
 
 
 @router.get("/{tc}/session/{sid}/batch-progress")
@@ -2161,20 +1788,13 @@ async def get_batch_progress(
     tc: str, sid: int,
     user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Опрос прогресса батчевой генерации картинок (in-memory, текущий процесс)."""
+    """Read durable progress from the database, including after restart."""
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
         raise HTTPException(status_code=404, detail="Канал не найден")
-    progress = _BATCH_PROGRESS.get(sid)
-    if not progress:
-        return {
-            "success": True,
-            "in_progress": False,
-            "total": 0,
-            "generated": 0,
-            "failed": 0,
-        }
-    return {"success": True, **progress}
+    if not await _get_session(sid,user['id'],channel['id']):
+        raise HTTPException(404,'Сессия не найдена')
+    return await ai_content_jobs.progress(sid,user['id'],'images')
 
 
 @router.delete("/{tc}/session/{sid}/post/{pid}/image")

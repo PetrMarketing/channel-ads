@@ -155,14 +155,14 @@ export default function AiDesignDone({ avatars, chosenAvatar, descriptions, chos
           fontSize: '1.6rem', fontWeight: 800, letterSpacing: '-0.02em',
           color: DARK, margin: '0 0 8px', lineHeight: 1.15,
         }}>
-          Оформление готово!
+          Результаты оформления
         </h1>
         <p style={{
           position: 'relative',
           fontSize: '0.92rem', color: MUTED, margin: '0 auto',
           maxWidth: 440, lineHeight: 1.55,
         }}>
-          Аватар, описание и лид-магнит установлены в ваш канал
+          Сохранённые материалы доступны ниже. Статус установки проверяйте в канале.
         </p>
       </div>
 
@@ -193,9 +193,9 @@ export default function AiDesignDone({ avatars, chosenAvatar, descriptions, chos
               marginBottom: 10,
             }}>
               <h3 style={sectionTitleStyle}>Аватар и описание</h3>
-              <button className="aidd-ghost" style={ghostBtn} onClick={onChangeAvatar}>
+              {onChangeAvatar && <button className="aidd-ghost" style={ghostBtn} onClick={onChangeAvatar}>
                 Изменить
-              </button>
+              </button>}
             </div>
             {description ? (
               <div style={{

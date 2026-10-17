@@ -1,0 +1,14 @@
+{
+  "backend_tests_passed": 97,
+  "frontend_tests_passed": 7,
+  "browser_scenarios_passed": 10,
+  "frontend_build": "passed",
+  "python_compileall": "passed",
+  "git_diff_check": "passed",
+  "provider": "mocked",
+  "postgres": "isolated localhost:55437 UUID schemas",
+  "browser": "compiled local assets with mocked APIs; real 1440px/390px CSS breakpoints",
+  "production_or_itcakes_deployed": false,
+  "live_client_balance_changes": false,
+  "commit_push": false
+}

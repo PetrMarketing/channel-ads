@@ -2,6 +2,10 @@
 import os
 import json as json_mod
 import secrets
+from functools import wraps
+from inspect import signature
+from uuid import uuid4
+from ..services import ai_tokens
 from pathlib import Path
 from typing import Dict, Any
 
@@ -57,6 +61,41 @@ def _parse_json(val):
     return val
 
 
+def _generation_guard(fn):
+    params = signature(fn)
+    @wraps(fn)
+    async def guarded(*args, **kwargs):
+        bound = params.bind(*args, **kwargs)
+        bound.apply_defaults()
+        landing_id, user = bound.arguments['landing_id'], bound.arguments['user']
+        async with ai_tokens.singleflight(f'ai-landing:{landing_id}') as conn:
+            landing = await conn.fetchrow('SELECT * FROM ai_landings WHERE id=$1 AND user_id=$2',
+                                          landing_id, user['id'])
+            if not landing:
+                raise HTTPException(404, 'Лендинг не найден')
+            if landing['status'] == 'failed':
+                raise HTTPException(409, 'Сессия завершилась ошибкой. Создайте новый лендинг.')
+            try:
+                result = await fn(*args, **kwargs)
+                await ai_tokens.finish_running(landing['token_operation_id'], f'ai-landing:{landing_id}', conn=conn)
+                return result
+            except Exception as exc:
+                if isinstance(exc, HTTPException) and exc.status_code < 500:
+                    raise
+                refunded = 0
+                if not landing.get('html_content'):
+                    async with conn.transaction():
+                        row = await conn.fetchrow('SELECT * FROM ai_landings WHERE id=$1 FOR UPDATE', landing_id)
+                        refunded = await ai_tokens.refund(user['id'], row['token_operation_id'],
+                            'Не удалось создать лендинг', action='ai_landing_refund', conn=conn)
+                        await conn.execute("UPDATE ai_landings SET status='failed',updated_at=NOW() WHERE id=$1", landing_id)
+                note = ('Токены возвращены.' if refunded else
+                        'Сохранённый результат и оплата сохранены.' if landing.get('html_content') else
+                        'Автоматический возврат недоступен: обратитесь в поддержку для сверки оплаты.')
+                raise HTTPException(503, f'Не удалось получить или сохранить результат. {note}') from exc
+    return guarded
+
+
 # ---- Список лендингов ----
 
 @router.get("/{tc}/landings")
@@ -89,7 +128,7 @@ async def list_landings(tc: str, user: Dict[str, Any] = Depends(get_current_user
 # ---- Создание сессии (списание токенов) ----
 
 @router.post("/{tc}/landing")
-async def create_landing(tc: str, user: Dict[str, Any] = Depends(get_current_user)):
+async def create_landing(tc: str, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
     """Создать новую сессию лендинга, списать токены."""
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
@@ -98,23 +137,24 @@ async def create_landing(tc: str, user: Dict[str, Any] = Depends(get_current_use
     from ..services.channel_levels import skill_cost
     cost = await skill_cost(channel["id"], "landing")
 
-    u = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user["id"])
-    if not u or (u["ai_tokens"] or 0) < cost:
-        raise HTTPException(status_code=402, detail=f"Недостаточно ИИ токенов. Нужно {cost}, у вас {u['ai_tokens'] if u else 0}")
-
-    await execute("UPDATE users SET ai_tokens = ai_tokens - $1 WHERE id=$2", cost, user["id"])
-    await execute(
-        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-        user["id"], cost, "ai_landing", f"Генерация лендинга для канала {channel['title']}"
-    )
-
-    slug = secrets.token_hex(8)
-    landing_id = await execute_returning_id(
-        """INSERT INTO ai_landings (user_id, channel_id, slug, tokens_spent)
-           VALUES ($1, $2, $3, $4) RETURNING id""",
-        user["id"], channel["id"], slug, cost
-    )
-    return {"success": True, "landing_id": landing_id, "slug": slug, "cost": cost}
+    key = f"ai_landing:{user['id']}:{request.headers.get('Idempotency-Key') or uuid4()}"
+    if len(key) > 300:
+        raise HTTPException(400, 'Слишком длинный ключ запроса')
+    async with ai_tokens.transaction() as conn:
+        op_id = await ai_tokens.charge(user['id'], cost, 'ai_landing',
+            f"Генерация лендинга для канала {channel['title']}", key=key, conn=conn,
+            payload={'channel_id':channel['id']})
+        saved = await conn.fetchval('SELECT result FROM ai_token_operations WHERE id=$1', op_id)
+        if saved:
+            return _parse_json(saved)
+        slug = secrets.token_hex(8)
+        landing_id = await conn.fetchval(
+            """INSERT INTO ai_landings(user_id,channel_id,slug,tokens_spent,token_operation_id)
+               VALUES($1,$2,$3,$4,$5) RETURNING id""", user['id'], channel['id'], slug, cost, op_id)
+        result = {'success':True,'landing_id':landing_id,'slug':slug,'cost':cost}
+        await conn.execute('UPDATE ai_token_operations SET result=$1::jsonb WHERE id=$2',
+                           json_mod.dumps(result), op_id)
+    return result
 
 
 # ---- Сохранение данных опроса ----
@@ -129,6 +169,8 @@ async def save_survey(tc: str, landing_id: int, request: Request, user: Dict[str
     if not landing:
         raise HTTPException(status_code=404, detail="Лендинг не найден")
 
+    if landing['status'] == 'failed':
+        raise HTTPException(409, 'Сессия завершилась ошибкой. Создайте новый лендинг.')
     body = await request.json()
     await execute(
         """UPDATE ai_landings SET niche=$1, product=$2, target_audience=$3,
@@ -253,6 +295,7 @@ async def save_spec(tc: str, landing_id: int, request: Request, user: Dict[str, 
 # ---- Генерация ТЗ через ИИ ----
 
 @router.post("/{tc}/landing/{landing_id}/generate-spec")
+@_generation_guard
 async def generate_spec(tc: str, landing_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Сгенерировать техническое задание через ИИ."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -285,44 +328,21 @@ async def generate_spec(tc: str, landing_id: int, user: Dict[str, Any] = Depends
         f"ВАЖНО: не используй markdown-разметку (###, **, __ и т.д.). Пиши простым текстом."
     )
 
-    # Каскад моделей: основная Sonnet 4 → fallback gpt-4o-mini.
-    # Любые HTTPException (402 нет кредитов, 429 rate limit, 5xx) и пустые
-    # ответы Sonnet — переходим на дешёвую модель.
-    spec = ""
-    last_error = None
-    for attempt_model in ("anthropic/claude-sonnet-4", "openai/gpt-4o-mini"):
-        try:
-            spec = (await openrouter_chat(prompt, model=attempt_model) or "").strip()
-        except HTTPException as e:
-            last_error = e.detail
-            print(f"[ai-landings] generate-spec {attempt_model} HTTPException: {e.detail}")
-            continue
-        except Exception as e:
-            last_error = str(e)
-            print(f"[ai-landings] generate-spec {attempt_model} EXC: {e}")
-            continue
-        if spec:
-            if attempt_model != "anthropic/claude-sonnet-4":
-                print(f"[ai-landings] generate-spec fallback succeeded with {attempt_model}")
-            break
-        print(f"[ai-landings] generate-spec {attempt_model} returned empty; trying next")
-
+    await ai_tokens.mark_running(landing['token_operation_id'], [f'ai-landing:{landing_id}'])
+    spec = (await openrouter_chat(prompt, model='anthropic/claude-sonnet-4') or '').strip()
     if not spec:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Не удалось сгенерировать ТЗ. Попробуйте через пару минут или переформулируйте бриф. ({last_error or 'пустой ответ ИИ'})",
-        )
+        raise HTTPException(502, 'ИИ вернул пустое техническое задание')
 
-    await execute(
-        "UPDATE ai_landings SET technical_spec=$1, updated_at=NOW() WHERE id=$2",
-        spec, landing_id
-    )
+    async with ai_tokens.transaction() as conn:
+        await conn.execute("UPDATE ai_landings SET technical_spec=$1, updated_at=NOW() WHERE id=$2", spec, landing_id)
+        await ai_tokens.finish_running(landing['token_operation_id'], f'ai-landing:{landing_id}', conn=conn)
     return {"success": True, "spec": spec}
 
 
 # ---- Генерация HTML лендинга ----
 
 @router.post("/{tc}/landing/{landing_id}/generate")
+@_generation_guard
 async def generate_landing(tc: str, landing_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Сгенерировать HTML лендинг через ИИ."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -398,31 +418,8 @@ async def generate_landing(tc: str, landing_id: int, user: Dict[str, Any] = Depe
         f"Верни ТОЛЬКО HTML-код без пояснений."
     )
 
-    # Каскад моделей для устойчивости (402/429/empty → fallback)
-    html = ""
-    last_error = None
-    for attempt_model in ("anthropic/claude-sonnet-4", "openai/gpt-4o-mini"):
-        try:
-            html = (await openrouter_chat(prompt, model=attempt_model) or "").strip()
-        except HTTPException as e:
-            last_error = e.detail
-            print(f"[ai-landings] generate {attempt_model} HTTPException: {e.detail}")
-            continue
-        except Exception as e:
-            last_error = str(e)
-            print(f"[ai-landings] generate {attempt_model} EXC: {e}")
-            continue
-        if html:
-            if attempt_model != "anthropic/claude-sonnet-4":
-                print(f"[ai-landings] generate fallback succeeded with {attempt_model}")
-            break
-        print(f"[ai-landings] generate {attempt_model} returned empty; trying next")
-
-    if not html:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Не удалось сгенерировать лендинг. Попробуйте через пару минут. ({last_error or 'пустой ответ ИИ'})",
-        )
+    await ai_tokens.mark_running(landing['token_operation_id'], [f'ai-landing:{landing_id}'])
+    html = (await openrouter_chat(prompt, model='anthropic/claude-sonnet-4') or '').strip()
 
     # Очистка: убираем markdown обёртки если есть
     if html.startswith("```html"):
@@ -433,11 +430,15 @@ async def generate_landing(tc: str, landing_id: int, user: Dict[str, Any] = Depe
         html = html[:-3]
     html = html.strip()
 
-    new_regen = regen_count + 1 if landing.get("html_content") else 0
-    await execute(
-        "UPDATE ai_landings SET html_content=$1, status='generated', regen_count=$2, updated_at=NOW() WHERE id=$3",
-        html, new_regen, landing_id
-    )
+    if not html or '<html' not in html.lower() or '</html>' not in html.lower():
+        raise HTTPException(502, 'ИИ вернул пустой или неполный HTML лендинга')
+    new_regen = regen_count + 1 if landing.get('html_content') else 0
+    async with ai_tokens.transaction() as conn:
+        await conn.execute(
+            "UPDATE ai_landings SET html_content=$1,status='generated',regen_count=$2,updated_at=NOW() WHERE id=$3",
+            html, new_regen, landing_id)
+        if landing['token_operation_id'] and not landing.get('html_content'):
+            await ai_tokens.succeed(landing['token_operation_id'], conn=conn)
     # Прокачка навыка только за первую генерацию (перегенерации = 0).
     if new_regen == 0:
         try:
@@ -455,6 +456,7 @@ async def generate_landing(tc: str, landing_id: int, user: Dict[str, Any] = Depe
 
 
 @router.post("/{tc}/landing/{landing_id}/edit")
+@_generation_guard
 async def edit_landing(tc: str, landing_id: int, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
     """Внести правки в существующий HTML-лендинг через ИИ.
     Тело: { edit_request: str } — текстовое описание изменений."""
@@ -485,7 +487,8 @@ async def edit_landing(tc: str, landing_id: int, request: Request, user: Dict[st
         f"Сохрани всю структуру, стили и функциональность, измени только то, что попросили."
     )
 
-    html = await openrouter_chat(prompt, model="anthropic/claude-sonnet-4")
+    await ai_tokens.mark_running(landing['token_operation_id'], [f'ai-landing:{landing_id}'])
+    html = (await openrouter_chat(prompt, model="anthropic/claude-sonnet-4") or "").strip()
 
     if html.startswith("```html"):
         html = html[7:]
@@ -495,6 +498,8 @@ async def edit_landing(tc: str, landing_id: int, request: Request, user: Dict[st
         html = html[:-3]
     html = html.strip()
 
+    if not html or '<html' not in html.lower() or '</html>' not in html.lower():
+        raise HTTPException(502, 'ИИ вернул пустой или неполный HTML лендинга')
     new_regen = regen_count + 1
     await execute(
         "UPDATE ai_landings SET html_content=$1, status='generated', regen_count=$2, updated_at=NOW() WHERE id=$3",

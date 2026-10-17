@@ -78,6 +78,15 @@ async def lifespan(app: FastAPI):
     from .routes.ai_office import resume_pending_tasks
     await resume_pending_tasks()
 
+    from .services.ai_tokens import recover_interrupted
+    await recover_interrupted()
+
+    from .routes.ai_assistant import resume_pending_tasks as resume_assistant_tasks
+    await resume_assistant_tasks()
+
+    from .services.ai_content_jobs import resume_pending_tasks as resume_content_tasks
+    await resume_content_tasks()
+
     # Start bot polling
     from .routes.telegram_bot import start_telegram_polling
     from .routes.max_webhook import start_max_polling
@@ -87,8 +96,17 @@ async def lifespan(app: FastAPI):
     from .routes.admin import ensure_default_admin
     await ensure_default_admin()
 
+    import asyncio
+    from .services.ai_tokens import recovery_loop
+    token_recovery_task = asyncio.create_task(recovery_loop())
     print(f"Server running on port {settings.PORT}")
     yield
+
+    token_recovery_task.cancel()
+    try:
+        await token_recovery_task
+    except asyncio.CancelledError:
+        pass
 
     # Shutdown
     from .services.billing_checker import stop_billing_checker
@@ -679,15 +697,10 @@ async def claim_subscription_bonus(key: str, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Подписка не найдена. Подпишитесь на канал и попробуйте снова.")
 
     tokens = int(bonus["ai_tokens"])
-    await execute(
-        "INSERT INTO user_subscription_bonuses (user_id, bonus_key, tokens_granted) VALUES ($1, $2, $3) ON CONFLICT (user_id, bonus_key) DO NOTHING",
-        user["id"], key, tokens,
-    )
-    await execute(
-        "UPDATE users SET ai_tokens = COALESCE(ai_tokens, 0) + $1 WHERE id = $2",
-        tokens, user["id"],
-    )
-    return {"success": True, "tokens_granted": tokens}
+    from .services.ai_tokens import subscription_bonus
+    granted = await subscription_bonus(user['id'],key,tokens)
+    return {'success':True,'tokens_granted':tokens if granted else 0,'already_claimed':not granted}
+
 
 
 # --- Admin announcements (модалки для всех юзеров) ---

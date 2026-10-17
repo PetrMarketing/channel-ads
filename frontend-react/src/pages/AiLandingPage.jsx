@@ -3,6 +3,8 @@
  */
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { aiRequestKey, finishAiRequest } from '../services/aiRequest';
+import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { useChannels } from '../contexts/ChannelContext';
 import { useToast } from '../components/Toast';
@@ -98,18 +100,25 @@ export default function AiLandingPage() {
   useEffect(() => { if (step === 'start') loadPast(); }, [step, loadPast]);
 
   // Создание сессии
+  const { refreshUser } = useAuth();
+  const creatingRef = useRef(false);
+  const generatingRef = useRef(false);
   const handleCreate = async () => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    const scope = `landing:${tc}`;
     setLoading(true);
     try {
-      const data = await api.post(`/ai-landing/${tc}/landing`);
+      const data = await api.post(`/ai-landing/${tc}/landing`, undefined, { headers: { 'Idempotency-Key': aiRequestKey(scope, { tc }) } });
+      finishAiRequest(scope);
       if (data.success) {
         setLandingId(data.landing_id);
         setSessionTc(tc);
         setSlug(data.slug);
         setStep('survey');
       }
-    } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+    } catch (e) { finishAiRequest(scope, e); showToast(e.message, 'error'); }
+    finally { creatingRef.current = false; setLoading(false); await refreshUser(); }
   };
 
   // Загрузка фото
@@ -157,6 +166,8 @@ export default function AiLandingPage() {
   // Генерация ТЗ
   const handleGenerateSpec = async () => {
     if (!niche.trim()) { showToast('Укажите нишу', 'error'); return; }
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       await api.put(`/ai-landing/${sUrl}/survey`, {
@@ -167,13 +178,15 @@ export default function AiLandingPage() {
         setSpec(data.spec || '');
         showToast('ТЗ сгенерировано!', 'success');
       }
-    } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+    } catch (e) { showToast(e.message, 'error'); await handleOpen({ id: landingId, slug }); }
+    finally { generatingRef.current = false; setLoading(false); await refreshUser(); }
   };
 
   // Генерация лендинга
   const handleGenerate = async () => {
     if (!spec.trim()) { showToast('Заполните техническое задание', 'error'); return; }
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setLoading(true);
     try {
       // Сохраняем опрос и ТЗ
@@ -188,8 +201,8 @@ export default function AiLandingPage() {
         setRegenCount(data.regen_count ?? 0);
         setStep('preview');
       }
-    } catch (e) { showToast(e.message, 'error'); setStep('survey'); }
-    finally { setLoading(false); }
+    } catch (e) { showToast(e.message, 'error'); setStep('survey'); await handleOpen({ id: landingId, slug }); }
+    finally { generatingRef.current = false; setLoading(false); await refreshUser(); }
   };
 
   // Публикация
@@ -202,7 +215,7 @@ export default function AiLandingPage() {
         showToast('Лендинг опубликован!', 'success');
       }
     } catch (e) { showToast(e.message, 'error'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); await refreshUser(); }
   };
 
   // Открыть прошлый лендинг

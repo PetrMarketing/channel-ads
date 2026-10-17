@@ -1,0 +1,848 @@
+{
+  "snapshot_at": "2026-10-17T18:28:21.614526+00:00",
+  "mode": "read_only_dry_run",
+  "accounts": [
+    {
+      "account": "15a6cae2ada1",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "1a58a8a1d53f",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "1cb049703e69",
+      "observed_balance": 1959,
+      "paid_tokens": 0,
+      "subscription_tokens": 0,
+      "season_tokens": 0,
+      "net_used": 541,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": -541,
+      "unexplained_delta": 2500,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "manual_review",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "1e1bedb76db6",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "28cfa60f99ac",
+      "observed_balance": 270,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 250,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 270,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "2e41874496a2",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "33f5b3a99cff",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "345b8b045dc5",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "3ac25638b936",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "4f4c2b7a7441",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "590743352420",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "5c32f8889f82",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "5ca6b3535c73",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "666e8d030a19",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "66c7042da771",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "6c2e1cc52dc6",
+      "observed_balance": 500,
+      "paid_tokens": 0,
+      "subscription_tokens": 0,
+      "season_tokens": 500,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 500,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "6cded3d85afe",
+      "observed_balance": 270,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 250,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 270,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "7fdff888ca0b",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "891356af10a8",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "8e6b715618a3",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "954e214c312d",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "95bb569c4e48",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "a166460ee9fe",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "a7b9fd1ae8c4",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 10,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "ab8c4a852046",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "abd9d38a2b60",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "b0fcce05aad0",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "b7e4c57d019b",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "bad9bebebce5",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "c241634145f1",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "c5a93897f26d",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "d1f4a4700c27",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "d32015e96c79",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "d80df451e23f",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "dbbc611e2c2b",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "df5cd4e6367b",
+      "observed_balance": 12432,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 2500,
+      "net_used": 4246,
+      "design_charged": 3000,
+      "design_refunded": 3300,
+      "legacy_admin_count": 1,
+      "legacy_admin_signed_sum": 1000,
+      "reconstructed_balance": -1726,
+      "unexplained_delta": 14158,
+      "minimum_excess_design_refund": 300,
+      "restoration_proposal": {
+        "status": "manual_review",
+        "automatic_change": 0,
+        "reason": "Legacy admin_adjust has inverted or ambiguous signs; compare admin audit before any correction."
+      }
+    },
+    {
+      "account": "e49aac5580d5",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "e64e7bbd7a6f",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "e9198db7a05f",
+      "observed_balance": 0,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 20,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 0,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "ea1b4f0db4a4",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "f1c7d97c7d9d",
+      "observed_balance": 20,
+      "paid_tokens": 0,
+      "subscription_tokens": 20,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 20,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    },
+    {
+      "account": "f666358788f1",
+      "observed_balance": 10,
+      "paid_tokens": 0,
+      "subscription_tokens": 10,
+      "season_tokens": 0,
+      "net_used": 0,
+      "design_charged": 0,
+      "design_refunded": 0,
+      "legacy_admin_count": 0,
+      "legacy_admin_signed_sum": 0,
+      "reconstructed_balance": 10,
+      "unexplained_delta": 0,
+      "minimum_excess_design_refund": 0,
+      "restoration_proposal": {
+        "status": "balanced",
+        "automatic_change": 0,
+        "reason": "History can omit opening balances and manual grants; no client deduction is authorized."
+      }
+    }
+  ],
+  "balance_updates_executed": 0,
+  "caveat": "Aggregate excess refund is a lower bound, not an amount authorized for deduction; provider/payment evidence and owner review are required."
+}

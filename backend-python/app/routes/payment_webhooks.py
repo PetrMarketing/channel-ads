@@ -29,6 +29,8 @@ async def _get_credentials(order_id: str, provider: str):
     section = get_section_from_order_id(order_id)
     if not section:
         return None, None
+    if section == "ai_tokens" and provider != "tinkoff":
+        raise HTTPException(400, "Для ИИ-заказов разрешён только Tinkoff")
     # AI products use global Tinkoff settings
     if section in ("ai_tokens", "ai_office"):
         from ..config import settings as app_settings
@@ -67,7 +69,9 @@ def _parse_creds(row):
 # Fulfillment dispatcher
 # ─────────────────────────────────────────────
 
-async def _fulfill(order_id: str, section: str, gateway_response: dict):
+async def _fulfill(order_id: str, section: str, gateway_response: dict, *, verified_provider=None):
+    if section == "ai_tokens" and verified_provider != "tinkoff":
+        raise HTTPException(400, "Нет подтверждённой оплаты ИИ-заказа")
     """Route fulfillment to correct handler."""
     if section == 'paid_chats':
         from .paid_chat_payments import _fulfill_payment
@@ -78,7 +82,7 @@ async def _fulfill(order_id: str, section: str, gateway_response: dict):
         await _fulfill_service(order_id, gateway_response)
     elif section == 'ai_tokens':
         from .billing import fulfill_ai_tokens
-        await fulfill_ai_tokens(order_id)
+        await fulfill_ai_tokens(order_id, gateway_response)
     elif section == 'ai_office':
         from .ai_office import fulfill_plan
         await fulfill_plan(order_id)
@@ -181,6 +185,8 @@ async def webhook_tinkoff(request: Request):
     # Verify token
     creds = _parse_creds(row)
     password = creds.get("password", "")
+    if section == "ai_tokens" and (not password or not creds.get("terminal_key")):
+        raise HTTPException(503, "Платёжная система не настроена")
     check_params = {k: v for k, v in body.items() if k not in ("Token", "Receipt", "DATA")}
     check_params["Password"] = password
     sorted_keys = sorted(check_params.keys())
@@ -189,11 +195,11 @@ async def webhook_tinkoff(request: Request):
         v = check_params[k]
         parts.append("true" if v is True else "false" if v is False else str(v))
     expected = hashlib.sha256("".join(parts).encode()).hexdigest()
-    if token != expected:
+    if not hmac.compare_digest(str(token), expected):
         raise HTTPException(status_code=400, detail="Invalid token")
 
     if status == "CONFIRMED":
-        await _fulfill(order_id, section, body)
+        await _fulfill(order_id, section, body, verified_provider="tinkoff")
     elif status in ("REJECTED", "CANCELED"):
         await _mark_failed(order_id, section, body)
 
@@ -212,6 +218,9 @@ async def webhook_yoomoney(request: Request):
     section = get_section_from_order_id(order_id)
     if not section:
         return {"success": True}
+
+    if section == "ai_tokens":
+        raise HTTPException(400, "Для ИИ-заказов разрешён только Tinkoff")
 
     if section == 'paid_chats' and order_id.startswith("pc_"):
         from .paid_chat_payments import webhook_yoomoney as _orig
@@ -235,6 +244,9 @@ async def webhook_prodamus(request: Request):
     section = get_section_from_order_id(order_id)
     if not section:
         return {"success": True}
+
+    if section == "ai_tokens":
+        raise HTTPException(400, "Для ИИ-заказов разрешён только Tinkoff")
 
     if section == 'paid_chats' and order_id.startswith("pc_"):
         from .paid_chat_payments import webhook_prodamus as _orig
@@ -279,6 +291,9 @@ async def webhook_robokassa(request: Request):
     section = get_section_from_order_id(order_id)
     if not section:
         return "OK"
+
+    if section == "ai_tokens":
+        raise HTTPException(400, "Для ИИ-заказов разрешён только Tinkoff")
 
     if section == 'paid_chats' and order_id.startswith("pc_"):
         from .paid_chat_payments import webhook_robokassa as _orig

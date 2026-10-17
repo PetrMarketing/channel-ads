@@ -443,6 +443,9 @@ async def execute_step(user_id: int, step: dict) -> dict:
             message_text = _re.sub(r"(?<!\w)\*([^*\n]+)\*(?!\w)", r"\1", message_text)  # *italic*
             message_text = _re.sub(r"(?<!\w)_([^_\n]+)_(?!\w)", r"\1", message_text)    # _italic_
 
+        if not message_text:
+            raise RuntimeError('ИИ не вернул текст поста')
+
         # Генерация картинки если запрошена
         image_path = None
         image_file_data = None
@@ -548,20 +551,10 @@ async def execute_step(user_id: int, step: dict) -> dict:
             if image_path:
                 msg += " с картинкой"
             else:
-                # Возвращаем юзеру 10 ИИт за невышедшую картинку
-                try:
-                    await execute(
-                        "UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id = $2",
-                        IMAGE_GEN_COST, user_id,
-                    )
-                    await execute(
-                        "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-                        user_id, -IMAGE_GEN_COST, "ai_assistant_refund",
-                        f"Refund {IMAGE_GEN_COST} (картинка не сгенерирована)",
-                    )
-                except Exception:
-                    pass
-                msg += f" (картинку сгенерировать не удалось: {image_error or '—'}; 10 ИИт возвращены)"
+                # The task runner refunds only the linked image charge, in the
+                # same transaction as this saved post and its step result.
+                msg += " (картинку сгенерировать не удалось)"
+
         return {
             "ok": True, "post_id": post_id, "channel": ch["title"],
             "image": bool(image_path),

@@ -1,5 +1,6 @@
 """Сервис для работы с OpenRouter API — генерация текста и изображений."""
 import os
+import asyncio
 import json
 import aiohttp
 from fastapi import HTTPException
@@ -69,139 +70,73 @@ async def openrouter_chat(prompt: str, model: str = None) -> str:
             "temperature": 0.7,
             "max_tokens": 4096,
         }
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as session:
             async with ai_gateway.post(session, OPENROUTER_URL, json=payload, headers=headers, proxy=OPENROUTER_PROXY) as resp:
                 status = resp.status
-                raw = await resp.text()
-                try:
-                    return status, json.loads(raw), raw
-                except Exception:
-                    return status, {}, raw
+                result=await _read_provider_json(resp)
+                return status,result
 
     # Строим последовательность моделей: основная + fallback'и (без дублей)
-    tried = []
     chain = [model] + [m for m in FALLBACK_TEXT_MODELS if m != model]
-    saw_403 = False
     for m in chain:
-        status, result, raw = await _call(m)
-        text = _extract_text(result, m)
+        try:
+            status,result=await _call(m)
+        except (aiohttp.ClientError,asyncio.TimeoutError) as exc:
+            raise HTTPException(503,'ИИ временно недоступен. Повторите позже.') from exc
+        _check_access(status,result)
+        text=_extract_text(result,m) if 200 <= status < 300 else ''
         if text:
             return text
-        if status == 403:
-            saw_403 = True
-        # Диагностика — что именно ответила модель
-        finish = ""
-        try:
-            ch = (result.get("choices") or [{}])[0]
-            finish = ch.get("finish_reason") or ch.get("native_finish_reason") or ""
-        except Exception:
-            pass
-        err = result.get("error") if isinstance(result, dict) else None
-        err_msg = ""
-        if isinstance(err, dict):
-            err_msg = str(err.get("message") or "")[:120]
-        elif isinstance(err, str):
-            err_msg = err[:120]
-        # Если ничего внятного не нашли — возьмём начало raw body
-        if not err_msg and not finish:
-            err_msg = f"raw[:120]={raw[:120]!r}"
-        tried.append(f"{m}[{status}]: finish={finish or '—'} err={err_msg or '—'}")
-        print(f"[OpenRouter] chain step failed → {tried[-1]}")
+        print(f'[OpenRouter] model={m} status={status} no final text')
 
-    # Все модели упали. Если хоть одна отдала 403 (OpenRouter security
-    # policy — обычно триггер на URL / чужие бренды / стоп-слова в
-    # промпте), делаем ещё один retry с САНИТИЗИРОВАННЫМ промптом:
-    # убираем http:// ссылки, кавычки-скобки, странные символы. Часто
-    # именно contact_link (URL) — источник проблемы.
-    if saw_403:
-        import re as _re
-        sanitized = _re.sub(r"https?://\S+", "", prompt)   # убираем URL-ы
-        sanitized = _re.sub(r"@\S+", "", sanitized)         # убираем @handles
-        sanitized = _re.sub(r"[«»\"'`]", "", sanitized)     # убираем кавычки
-        sanitized = _re.sub(r"\s+", " ", sanitized).strip()
-        if sanitized and sanitized != prompt:
-            print("[OpenRouter] 403 detected — retrying with sanitized prompt")
-            for m in chain:
-                try:
-                    st2, r2, raw2 = await _call(m)
-                    # Подменяем prompt в замыкании через новый _call2
-                    async def _call2(mm):
-                        p2 = {
-                            "model": mm,
-                            "messages": [{"role": "user", "content": sanitized}],
-                            "temperature": 0.7,
-                            "max_tokens": 4096,
-                        }
-                        async with aiohttp.ClientSession() as s:
-                            async with ai_gateway.post(s, OPENROUTER_URL, json=p2, headers=headers, proxy=OPENROUTER_PROXY) as resp:
-                                rw = await resp.text()
-                                try:
-                                    return resp.status, json.loads(rw), rw
-                                except Exception:
-                                    return resp.status, {}, rw
-                    st3, r3, raw3 = await _call2(m)
-                    t3 = _extract_text(r3, m)
-                    if t3:
-                        print(f"[OpenRouter] sanitized retry {m} succeeded")
-                        return t3
-                except Exception as e:
-                    print(f"[OpenRouter] sanitized retry {m} error: {e}")
-
-    raise HTTPException(
-        status_code=502,
-        detail=(
-            "ИИ не смог сгенерировать текст. Попробуйте убрать из "
-            "описания канала ссылки, @упоминания и стоп-слова. "
-            f"Если не поможет — напишите в поддержку. [{'; '.join(tried)}]"
-        ),
-    )
+    raise HTTPException(502, 'ИИ не вернул готовый текст. Повторите генерацию позже; при ошибке токены возвращаются.')
 
 
-def _extract_text(result: dict, model: str = "") -> str:
-    """Достаёт текст из ответа OpenRouter с фолбэками.
+def _check_access(status, result):
+    err = result.get('error') if isinstance(result,dict) else None
+    code = str(err.get('code') or '') if isinstance(err,dict) else ''
+    message = str(err.get('message') or '').lower() if isinstance(err,dict) else str(err or '').lower()
+    if status == 402 or code == '402':
+        raise HTTPException(502, 'На сервере временно нет кредитов для ИИ. Повторите позже.')
+    if status == 429 or code == '429':
+        raise HTTPException(503, 'Слишком много запросов к ИИ. Повторите через минуту.')
+    if status in (401,403) or code in ('401','403') or 'security policy' in message or 'access denied' in message:
+        raise HTTPException(502, 'Провайдер ИИ отклонил доступ. Обратитесь в поддержку; изменение фото или запроса не требуется.')
 
-    Anthropic-модели через OpenRouter иногда отдают пустой content + текст
-    в reasoning / reasoning_content. Также проверяем error и refusal."""
-    if not isinstance(result, dict):
-        print(f"[OpenRouter] non-dict response: {type(result).__name__}")
-        return ""
-    err = result.get("error")
+
+async def _read_provider_json(resp):
+    try:
+        result=json.loads(await resp.text())
+    except (ValueError,TypeError):
+        return {'error':{'code':502,'message':'Некорректный ответ провайдера ИИ'}}
+    if not isinstance(result,dict):
+        return {'error':{'code':502,'message':'Некорректный ответ провайдера ИИ'}}
+    return result
+
+
+def _extract_text(result: dict, model: str = '') -> str:
+    """Only final text is a deliverable; malformed JSON and reasoning are not."""
+    if not isinstance(result,dict):
+        return ''
+    _check_access(200,result)
+    err=result.get('error')
     if err:
-        msg = err.get("message", "") if isinstance(err, dict) else str(err)
-        code = err.get("code") if isinstance(err, dict) else None
-        print(f"[OpenRouter] {model} error code={code}: {msg[:300]}")
-        if code == 402 or "credits" in msg.lower() or "afford" in msg.lower():
-            raise HTTPException(status_code=502, detail="На сервере временно нет кредитов для ИИ. Мы уже занимаемся — попробуйте через 10-15 минут.")
-        if code == 429 or "rate" in msg.lower():
-            raise HTTPException(status_code=503, detail="Слишком много запросов к ИИ — попробуйте через минуту.")
-        return ""
-    choices = result.get("choices") or []
-    if not choices:
-        print(f"[OpenRouter] no choices. keys={list(result.keys())} body={str(result)[:400]}")
-        return ""
-    msg = choices[0].get("message") or {}
-    # 1) обычный путь
-    content = msg.get("content")
-    if isinstance(content, list):
-        # Vision / parts формат: [{"type":"text","text":"..."}, ...]
-        text_parts = [p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text"]
-        content = "\n".join(t for t in text_parts if t).strip()
-    if isinstance(content, str) and content.strip():
-        return content
-    # 2) refusal (Anthropic)
-    refusal = msg.get("refusal")
-    if refusal:
-        print(f"[OpenRouter] {model} refusal: {refusal[:200]}")
-        return ""
-    # 3) reasoning поля (Anthropic extended-thinking, OpenAI o1/o3)
-    for k in ("reasoning_content", "reasoning"):
-        v = msg.get(k)
-        if isinstance(v, str) and v.strip():
-            print(f"[OpenRouter] {model} returned text via '{k}' (content was empty)")
-            return v.strip()
-    finish = choices[0].get("finish_reason") or choices[0].get("native_finish_reason")
-    print(f"[OpenRouter] {model} empty content. finish={finish} msg_keys={list(msg.keys())} usage={result.get('usage')}")
-    return ""
+        code=str(err.get('code') or '') if isinstance(err,dict) else ''
+        if code=='402':
+            raise HTTPException(502,'На сервере временно нет кредитов для ИИ. Повторите позже.')
+        if code=='429':
+            raise HTTPException(503,'Слишком много запросов к ИИ. Повторите через минуту.')
+        return ''
+    choices=result.get('choices')
+    if not isinstance(choices,list) or not choices or not isinstance(choices[0],dict):
+        return ''
+    msg=choices[0].get('message')
+    if not isinstance(msg,dict) or msg.get('refusal'):
+        return ''
+    content=msg.get('content')
+    if isinstance(content,list):
+        content='\n'.join(p['text'] for p in content if isinstance(p,dict) and p.get('type')=='text' and isinstance(p.get('text'),str))
+    return content.strip() if isinstance(content,str) else ''
 
 
 async def openrouter_chat_messages(messages: list, model: str = None) -> str:
@@ -214,14 +149,18 @@ async def openrouter_chat_messages(messages: list, model: str = None) -> str:
 
     async def _call(m):
         payload = {"model": m, "messages": messages, "temperature": 0.4, "max_tokens": 4096}
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as session:
             async with ai_gateway.post(session, OPENROUTER_URL, json=payload, headers=headers, proxy=OPENROUTER_PROXY) as resp:
-                return await resp.json()
+                return resp.status,await _read_provider_json(resp)
 
     chain = [model] + [m for m in FALLBACK_TEXT_MODELS if m != model]
     for m in chain:
-        result = await _call(m)
-        text = _extract_text(result, m)
+        try:
+            status,result=await _call(m)
+        except (aiohttp.ClientError,asyncio.TimeoutError) as exc:
+            raise HTTPException(503,'ИИ временно недоступен. Повторите позже.') from exc
+        _check_access(status,result)
+        text = _extract_text(result, m) if 200 <= status < 300 else ''
         if text:
             return text
         print(f"[OpenRouter/messages] {m} empty → trying next")
@@ -304,36 +243,41 @@ async def openrouter_image_gen(prompt: str, photo_base64=None) -> str:
         p["model"] = mdl
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with ai_gateway.post(session, OPENROUTER_URL, json=p, headers=headers, proxy=OPENROUTER_PROXY) as resp:
-                return resp.status, await resp.json()
+                return resp.status, await _read_provider_json(resp)
 
     try:
         img_status, result = await _post(IMAGE_MODEL)
-        # Если основная модель отдала 403 / 404 / 429 — сразу пробуем fallback
+        _check_access(img_status,result)
+        # Если основная модель отдала 404 / 429 — сразу пробуем fallback
         # image-модели (у OpenRouter иногда preview-версии дизаблят).
-        if img_status in (403, 404, 429, 500, 502, 503) or (result.get("error") and not result.get("choices")):
+        if img_status in (404, 429, 500, 502, 503) or (result.get("error") and not result.get("choices")):
             for fb in IMAGE_FALLBACK_MODELS:
                 print(f"[AI Image] {IMAGE_MODEL} status={img_status} → trying {fb}")
                 img_status, result = await _post(fb)
+                _check_access(img_status,result)
                 if img_status == 200 and not result.get("error"):
                     break
-    except aiohttp.ClientError as e:
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         print(f"[AI Image] network error: {e}")
         raise HTTPException(status_code=503, detail="Сетевая ошибка при обращении к ИИ — попробуйте ещё раз")
+
+    if not 200 <= img_status < 300 and not result.get('error'):
+        raise HTTPException(502,'Провайдер ИИ не смог создать изображение. Повторите позже.')
 
     # Проверяем ошибку API
     if result.get("error"):
         err = result["error"]
-        msg = err.get("message", "") if isinstance(err, dict) else str(err)
+        msg = str(err.get("message") or "") if isinstance(err, dict) else str(err)
         code = err.get("code") if isinstance(err, dict) else None
-        print(f"[AI Image] API error code={code}: {msg[:300]}")
+        print(f"[AI Image] API error code={code}")
         if code == 402 or "credits" in msg.lower() or "afford" in msg.lower():
             raise HTTPException(status_code=502, detail="На сервере временно нет кредитов для ИИ. Мы уже занимаемся, попробуйте через 10-15 минут.")
         if code == 429 or "rate" in msg.lower():
             raise HTTPException(status_code=503, detail="Слишком много запросов к ИИ — попробуйте через минуту.")
         ml = msg.lower()
-        is_safety = ("security policy" in ml or "safety" in ml or "safety_filter" in ml
-                     or "blocked" in ml or "prohibited" in ml or "harm" in ml
-                     or "access denied" in ml)
+        if code in (401, 403) or 'security policy' in ml or 'access denied' in ml:
+            raise HTTPException(502, 'Провайдер ИИ отклонил доступ. Обратитесь в поддержку; изменение фото не требуется.')
+        is_safety = ('safety' in ml or 'safety_filter' in ml or 'prohibited' in ml or 'harm' in ml)
         if is_safety:
             # Gemini safety-filter триггерится лицами / чувствительными
             # словами. Делаем ДВУХСТУПЕНЧАТЫЙ retry:
@@ -360,16 +304,17 @@ async def openrouter_image_gen(prompt: str, photo_base64=None) -> str:
                 try:
                     async with aiohttp.ClientSession(timeout=timeout) as session:
                         async with ai_gateway.post(session, OPENROUTER_URL, json=retry_payload, headers=headers, proxy=OPENROUTER_PROXY) as resp:
-                            result = await resp.json()
-                except aiohttp.ClientError as e:
+                            result = await _read_provider_json(resp)
+                            _check_access(resp.status,result)
+                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                     print(f"[AI Image] retry {stage_name} network error: {e}")
                     continue
-                if not result.get("error"):
+                if 200 <= resp.status < 300 and not result.get("error"):
                     recovered = True
                     break
                 err2 = result["error"]
                 msg2 = err2.get("message", "") if isinstance(err2, dict) else str(err2)
-                print(f"[AI Image] retry {stage_name} failed: {msg2[:200]}")
+                print(f"[AI Image] retry {stage_name} failed")
 
             if not recovered:
                 # Все ретраи провалились — сообщаем юзеру честно
@@ -388,48 +333,67 @@ async def openrouter_image_gen(prompt: str, photo_base64=None) -> str:
                 )
             # успех на одной из стадий — идём ниже извлекать картинку
         else:
-            raise HTTPException(status_code=502, detail=f"Ошибка ИИ: {msg[:200]}")
+            raise HTTPException(502,'Провайдер ИИ не смог создать изображение. Повторите позже.')
 
-    message = result.get("choices", [{}])[0].get("message", {})
+    choices=result.get('choices')
+    message=choices[0].get('message') if isinstance(choices,list) and choices and isinstance(choices[0],dict) else None
+    if not isinstance(message,dict):
+        raise HTTPException(502,'ИИ не вернул изображение. Повторите генерацию позже.')
 
-    # OpenRouter возвращает изображения в message.images[]
-    images = message.get("images", [])
-    if images:
-        url = images[0].get("image_url", {}).get("url", "")
-        if url:
-            print(f"[AI Design] Got image from 'images' field, len={len(url)}")
-            return url
+    reference = image_reference(message)
+    if reference:
+        return reference
+    raise HTTPException(502, 'ИИ не вернул изображение. Повторите генерацию позже.')
 
-    # Фоллбэк: проверяем content на image parts
-    content = message.get("content")
-    if isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "image_url":
-                url = part.get("image_url", {}).get("url", "")
-                if url:
-                    return url
-    elif isinstance(content, str) and len(content) > 200:
-        return content
 
-    print(f"[AI Design] No image in response. Message keys: {list(message.keys())}")
-    raise HTTPException(status_code=500, detail="Модель не вернула изображение. Попробуйте ещё раз.")
+def image_reference(message):
+    """A prose response is not an image, even when the provider returns HTTP 200."""
+    import base64
+    if not isinstance(message,dict):
+        return None
+    def url(item):
+        ref=item.get('image_url') if isinstance(item,dict) else None
+        return ref.get('url') if isinstance(ref,dict) else ref if isinstance(ref,str) else None
+    images=message.get('images')
+    candidates=[url(x) for x in images] if isinstance(images,list) else []
+    content=message.get('content')
+    if isinstance(content,list):
+        candidates += [url(x) for x in content if isinstance(x,dict) and x.get('type')=='image_url']
+    elif isinstance(content,str):
+        candidates.append(content.strip())
+    for value in candidates:
+        if not isinstance(value,str):
+            continue
+        if value.startswith(('data:image/','https://')):
+            return value
+        try:
+            decoded=base64.b64decode(value,validate=True)
+            if decoded.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff',b'GIF87a',b'GIF89a')):
+                return value
+        except (ValueError,UnicodeError):
+            pass
+    return None
 
 
 async def save_image_result(image_result: str, filepath: str):
     """Сохраняет результат генерации (data URL, http URL или base64) в файл."""
     import base64
 
-    if image_result.startswith("data:"):
-        b64_data = image_result.split("base64,", 1)[1]
-        with open(filepath, "wb") as f:
-            f.write(base64.b64decode(b64_data))
-    elif image_result.startswith("http"):
-        async with aiohttp.ClientSession() as s:
-            async with s.get(image_result) as resp:
-                with open(filepath, "wb") as f:
-                    f.write(await resp.read())
-    elif len(image_result) > 200:
-        with open(filepath, "wb") as f:
-            f.write(base64.b64decode(image_result))
-    else:
-        raise HTTPException(status_code=500, detail="Не удалось сохранить изображение")
+    try:
+        if image_result.startswith('data:image/') and ';base64,' in image_result:
+            raw=base64.b64decode(image_result.split(';base64,',1)[1],validate=True)
+        elif image_result.startswith('https://'):
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+                async with s.get(image_result) as resp:
+                    resp.raise_for_status()
+                    raw=await resp.read()
+        else:
+            raw=base64.b64decode(image_result,validate=True)
+        from PIL import Image
+        from io import BytesIO
+        with Image.open(BytesIO(raw)) as img:
+            img.verify()
+    except Exception as exc:
+        raise HTTPException(status_code=502,detail='ИИ не вернул корректное изображение. Можно повторить этап.') from exc
+    with open(filepath,'wb') as f:
+        f.write(raw)

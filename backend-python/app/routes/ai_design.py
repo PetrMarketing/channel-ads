@@ -3,7 +3,10 @@ import os
 import base64
 import json as json_mod
 import secrets
+from uuid import uuid4
 from typing import Dict, Any
+from functools import wraps
+from ..services import ai_tokens
 
 from fastapi import APIRouter, Request, HTTPException, Depends, UploadFile, File
 from PIL import Image
@@ -24,28 +27,83 @@ router = APIRouter()
 SESSION_COST = 150  # Стоимость сессии в ИИ токенах
 
 
-async def _refund_session(user_id: int, session_id: int, reason: str) -> None:
-    """Возвращает токены, списанные за сессию, если ещё не возвращали.
-    Помечает сессию status='failed' — её больше не пересоздавать, юзер
-    откроет новую (бесплатно с возвращёнными токенами)."""
-    row = await fetch_one(
-        "SELECT tokens_spent, status FROM ai_design_sessions WHERE id=$1 AND user_id=$2",
-        session_id, user_id,
-    )
-    if not row or row.get("status") == "failed":
-        return
-    amount = int(row.get("tokens_spent") or 0)
-    if amount > 0:
-        await execute("UPDATE users SET ai_tokens = ai_tokens + $1 WHERE id=$2", amount, user_id)
-        await execute(
-            "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-            user_id, -amount, "ai_design_refund", reason[:300],
+async def _refund_session(user_id: int, session_id: int, reason: str) -> int:
+    async with ai_tokens.transaction() as conn:
+        row = await conn.fetchrow(
+            "SELECT * FROM ai_design_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",
+            session_id, user_id,
         )
-    await execute(
-        "UPDATE ai_design_sessions SET status='failed', updated_at=NOW() WHERE id=$1",
-        session_id,
-    )
-    print(f"[ai-design] refund {amount} tokens to user {user_id}, session {session_id}: {reason[:120]}")
+        if not row or row['status'] in ('failed','applied','completed'):
+            return 0
+        op = await conn.fetchrow('SELECT status FROM ai_token_operations WHERE id=$1 FOR UPDATE', row['token_operation_id']) if row['token_operation_id'] else None
+        if op and op['status'] == 'succeeded':
+            return 0
+        amount = await ai_tokens.refund(user_id, row['token_operation_id'], reason,
+                               action='ai_design_refund', conn=conn)
+        await conn.execute("UPDATE ai_design_sessions SET status='failed', updated_at=NOW() WHERE id=$1", session_id)
+        return amount
+
+
+def _generation_guard(kind):
+    """Cross-process single-flight; PostgreSQL releases lock on process loss."""
+    def decorate(fn):
+        @wraps(fn)
+        async def guarded(tc, session_id, user=Depends(get_current_user)):
+            from ..database import get_pool, request_connection
+            pool = await get_pool()
+            lock_key = f'ai-design:{session_id}:{kind}'
+            async with pool.acquire() as conn:
+                locked = await conn.fetchval('SELECT pg_try_advisory_lock(hashtextextended($1,0))', lock_key)
+                if not locked:
+                    raise HTTPException(409, 'Генерация уже выполняется. Дождитесь результата.')
+                try:
+                    row = await conn.fetchrow('SELECT status,token_operation_id FROM ai_design_sessions WHERE id=$1 AND user_id=$2', session_id, user['id'])
+                    if not row:
+                        raise HTTPException(404, 'Сессия не найдена')
+                    if row['status'] in ('failed','applied','completed'):
+                        raise HTTPException(409, 'Сессия завершилась ошибкой. Начните новую сессию; повторного списания за старую не будет.')
+                    context_token = request_connection.set(conn)
+                    try:
+                        try:
+                            result = await fn(tc, session_id, user)
+                            await ai_tokens.finish_running(row['token_operation_id'], lock_key, conn=conn)
+                            return result
+                        except Exception as exc:
+                            if isinstance(exc, HTTPException) and exc.status_code < 500:
+                                raise
+                            await _refund_session(user['id'], session_id, 'Ошибка генерации или сохранения оформления')
+                            op = await conn.fetchrow("""SELECT o.status FROM ai_token_operations o
+                                JOIN ai_design_sessions s ON s.token_operation_id=o.id WHERE s.id=$1""", session_id)
+                            note = ('Токены возвращены.' if op and op['status']=='refunded' else
+                                    'Готовые результаты и оплата сохранены.' if op and op['status']=='succeeded' else
+                                    'Для сверки оплаты старой сессии обратитесь в поддержку.')
+                            raise HTTPException(503, f'Не удалось получить или сохранить оформление. {note}') from exc
+                    finally:
+                        request_connection.reset(context_token)
+                finally:
+                    await conn.execute('SELECT pg_advisory_unlock(hashtextextended($1,0))', lock_key)
+        return guarded
+    return decorate
+
+
+async def _save_generated(session_id, field, value, status):
+    if field not in ('generated_grid_url', 'generated_descriptions'):
+        raise ValueError('Invalid generated field')
+    async with ai_tokens.transaction() as conn:
+        session = await conn.fetchrow('SELECT * FROM ai_design_sessions WHERE id=$1 FOR UPDATE', session_id)
+        # Preserve the successful half even when the parallel half failed.
+        extra = ', regen_count=COALESCE(regen_count,0)+1' if field == 'generated_grid_url' else ''
+        await conn.execute(f"""UPDATE ai_design_sessions SET {field}=$1,
+            status=CASE WHEN status='failed' THEN status ELSE $2 END,
+            updated_at=NOW(){extra} WHERE id=$3""", value, status, session_id)
+        other = 'generated_descriptions' if field == 'generated_grid_url' else 'generated_grid_url'
+        op_id = session['token_operation_id']
+        activity = 'avatars' if field == 'generated_grid_url' else 'descriptions'
+        await ai_tokens.finish_running(op_id, f'ai-design:{session_id}:{activity}', conn=conn)
+        if session['status'] != 'failed' and _parse_json_field(session.get(other)) and op_id:
+            # Regenerations are included in the original session price.
+            await conn.execute("""UPDATE ai_token_operations SET status='succeeded',updated_at=NOW()
+                WHERE id=$1 AND status='reserved'""", op_id)
 
 
 async def _get_owned_channel(tc: str, user_id: int):
@@ -119,40 +177,28 @@ async def list_sessions(tc: str, user: Dict[str, Any] = Depends(get_current_user
 # ---- Создание сессии (списание токенов) ----
 
 @router.post("/{tc}/session")
-async def create_session(tc: str, user: Dict[str, Any] = Depends(get_current_user)):
+async def create_session(tc: str, request: Request, user: Dict[str, Any] = Depends(get_current_user)):
     """Создаёт новую сессию оформления и списывает ИИ токены."""
     channel = await _get_owned_channel(tc, user["id"])
     if not channel:
         raise HTTPException(status_code=404, detail="Канал не найден")
 
-    u = await fetch_one("SELECT ai_tokens FROM users WHERE id=$1", user["id"])
-    if not u or (u["ai_tokens"] or 0) < SESSION_COST:
-        raise HTTPException(status_code=402, detail=f"Недостаточно ИИ токенов. Нужно {SESSION_COST}, у вас {u['ai_tokens'] if u else 0}")
-
-    # Атомарно: списание + лог + создание сессии в одной транзакции.
-    # Если что-то упадёт между шагами — откат полный, юзер не теряет
-    # токены при невидимой сессии.
-    from ..database import get_pool
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            # Двойная проверка баланса под locked row на случай гонки
-            cur = await conn.fetchrow("SELECT ai_tokens FROM users WHERE id=$1 FOR UPDATE", user["id"])
-            if not cur or (cur["ai_tokens"] or 0) < SESSION_COST:
-                raise HTTPException(status_code=402, detail=f"Недостаточно ИИ токенов. Нужно {SESSION_COST}")
-            await conn.execute("UPDATE users SET ai_tokens = ai_tokens - $1 WHERE id=$2", SESSION_COST, user["id"])
-            await conn.execute(
-                "INSERT INTO ai_token_usage (user_id, tokens_used, action, description) VALUES ($1,$2,$3,$4)",
-                user["id"], SESSION_COST, "ai_design", f"Сессия оформления канала {channel['title']}"
-            )
-            row = await conn.fetchrow(
-                """INSERT INTO ai_design_sessions (user_id, channel_id, tokens_spent)
-                   VALUES ($1, $2, $3) RETURNING id""",
-                user["id"], channel["id"], SESSION_COST
-            )
-            session_id = row["id"] if row else None
-
-    return {"success": True, "session_id": session_id, "tokens_spent": SESSION_COST}
+    key = f"ai_design:{user['id']}:{request.headers.get('Idempotency-Key') or uuid4()}"
+    if len(key) > 300:
+        raise HTTPException(400, 'Слишком длинный ключ запроса')
+    async with ai_tokens.transaction() as conn:
+        op_id = await ai_tokens.charge(user['id'], SESSION_COST, 'ai_design',
+            f"Сессия оформления канала {channel['title']}", key=key, conn=conn,
+            payload={'channel_id':channel['id']})
+        saved = await conn.fetchval('SELECT result FROM ai_token_operations WHERE id=$1', op_id)
+        if saved:
+            return _parse_json_field(saved)
+        session_id = await conn.fetchval(
+            """INSERT INTO ai_design_sessions(user_id,channel_id,tokens_spent,token_operation_id)
+               VALUES($1,$2,$3,$4) RETURNING id""", user['id'], channel['id'], SESSION_COST, op_id)
+        result = {'success':True,'session_id':session_id,'tokens_spent':SESSION_COST}
+        await conn.execute('UPDATE ai_token_operations SET result=$1::jsonb WHERE id=$2', json_mod.dumps(result), op_id)
+    return result
 
 
 # ---- Сохранение данных опроса ----
@@ -169,10 +215,10 @@ async def save_survey(tc: str, session_id: int, request: Request, user: Dict[str
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
 
-    await execute(
+    updated = await fetch_one(
         """UPDATE ai_design_sessions
            SET niche=$1, colors=$2, style=$3, contact_link=$4, description=$5, status='generating', updated_at=NOW()
-           WHERE id=$6""",
+           WHERE id=$6 AND status NOT IN ('failed','applied','completed') RETURNING id""",
         body.get("niche", ""),
         json_mod.dumps(body.get("colors", [])),
         body.get("style", ""),
@@ -180,6 +226,8 @@ async def save_survey(tc: str, session_id: int, request: Request, user: Dict[str
         body.get("description", ""),
         session_id,
     )
+    if not updated:
+        raise HTTPException(409, "Сессия уже завершена. Начните новую сессию.")
 
     return {"success": True}
 
@@ -219,6 +267,7 @@ async def upload_photo(
 # ---- Генерация сетки аватарок 3x3 ----
 
 @router.post("/{tc}/session/{session_id}/generate-avatars")
+@_generation_guard("avatars")
 async def generate_avatars(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Генерирует сетку 3x3 аватарок и разрезает на 9 частей."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -266,6 +315,9 @@ async def generate_avatars(tc: str, session_id: int, user: Dict[str, Any] = Depe
     # — рефандим ИИ-токены сессии (regen_count не увеличиваем, чтобы
     # пользователь мог попробовать ещё раз бесплатно).
     try:
+        await ai_tokens.mark_running(session['token_operation_id'],
+            [f'ai-design:{session_id}:avatars', f'ai-design:{session_id}:descriptions'],
+            activity=f'ai-design:{session_id}:avatars')
         image_result = await openrouter_image_gen(prompt, photo_base64)
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
         grid_filename = f"ai_grid_{secrets.token_hex(8)}.png"
@@ -281,18 +333,14 @@ async def generate_avatars(tc: str, session_id: int, user: Dict[str, Any] = Depe
                               f"Системная ошибка генерации аватарок: {e}")
         raise HTTPException(status_code=500, detail=f"Не удалось сгенерировать аватарки: {e}")
 
-    await execute(
-        """UPDATE ai_design_sessions
-           SET generated_grid_url=$1, status='choose_avatar', regen_count=COALESCE(regen_count,0)+1, updated_at=NOW()
-           WHERE id=$2""",
-        json_mod.dumps(avatar_urls), session_id
-    )
+    await _save_generated(session_id, 'generated_grid_url', json_mod.dumps(avatar_urls), 'choose_avatar')
     return {"success": True, "grid_url": f"/uploads/{grid_filename}", "avatars": avatar_urls, "regen_count": regen_count + 1}
 
 
 # ---- Генерация описаний ----
 
 @router.post("/{tc}/session/{session_id}/generate-descriptions")
+@_generation_guard("descriptions")
 async def generate_descriptions(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Генерирует 3 варианта описания канала."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -315,6 +363,9 @@ async def generate_descriptions(tc: str, session_id: int, user: Dict[str, Any] =
     )
 
     try:
+        await ai_tokens.mark_running(session['token_operation_id'],
+            [f'ai-design:{session_id}:avatars', f'ai-design:{session_id}:descriptions'],
+            activity=f'ai-design:{session_id}:descriptions')
         content = await openrouter_chat(prompt, model="anthropic/claude-sonnet-4")
     except HTTPException as e:
         await _refund_session(user["id"], session_id, f"Ошибка генерации описаний: {e.detail}")
@@ -338,15 +389,13 @@ async def generate_descriptions(tc: str, session_id: int, user: Dict[str, Any] =
     except Exception:
         descriptions = [d.strip() for d in content.split("\n\n") if d.strip()][:3]
 
-    if not descriptions:
+    if not descriptions and not content.startswith(('[','{')):
         descriptions = [content[:400]]
+    if not isinstance(descriptions, list) or not descriptions or any(not isinstance(d,str) or not d.strip() for d in descriptions):
+        raise HTTPException(502, 'ИИ вернул некорректные описания')
+    descriptions = [d.strip()[:400] for d in descriptions[:3]]
 
-    await execute(
-        """UPDATE ai_design_sessions
-           SET generated_descriptions=$1, status='choose_description', updated_at=NOW()
-           WHERE id=$2""",
-        json_mod.dumps(descriptions, ensure_ascii=False), session_id
-    )
+    await _save_generated(session_id, 'generated_descriptions', json_mod.dumps(descriptions, ensure_ascii=False), 'choose_description')
     return {"success": True, "descriptions": descriptions}
 
 
@@ -364,6 +413,8 @@ async def choose_avatar(tc: str, session_id: int, request: Request, user: Dict[s
     session = await _get_session(session_id, user["id"], channel["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
+    if session['status'] in ('failed','applied','completed'):
+        raise HTTPException(409, 'Сессия уже завершена. Начните новую сессию.')
 
     avatars = _parse_json_field(session.get("generated_grid_url")) or []
     if index < 0 or index >= len(avatars):
@@ -390,6 +441,8 @@ async def choose_description(tc: str, session_id: int, request: Request, user: D
     session = await _get_session(session_id, user["id"], channel["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
+    if session['status'] in ('failed','applied','completed'):
+        raise HTTPException(409, 'Сессия уже завершена. Начните новую сессию.')
 
     descriptions = _parse_json_field(session.get("generated_descriptions")) or []
     if index < 0 or index >= len(descriptions):
@@ -405,6 +458,7 @@ async def choose_description(tc: str, session_id: int, request: Request, user: D
 # ---- Применение оформления через MAX Bot API ----
 
 @router.post("/{tc}/session/{session_id}/apply")
+@_generation_guard("apply")
 async def apply_to_channel(tc: str, session_id: int, user: Dict[str, Any] = Depends(get_current_user)):
     """Устанавливает аватар канала через MAX Bot API PATCH /chats/{chatId}."""
     channel = await _get_owned_channel(tc, user["id"])
@@ -457,9 +511,11 @@ async def get_session(tc: str, session_id: int, user: Dict[str, Any] = Depends(g
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
 
+    pin = await fetch_one("SELECT status FROM pin_posts WHERE id=$1 AND channel_id=$2", session['pin_post_id'], channel['id']) if session.get('pin_post_id') else None
     return {
         "success": True,
         "session": {
+            "publication_status": pin['status'] if pin else None,
             "id": session["id"],
             "status": session["status"],
             "niche": session.get("niche"),

@@ -1,0 +1,41 @@
+{
+  "completed_at": "2026-10-17T20:18:05.231620+00:00",
+  "scope": "plan step 3 only; no commit, push, VK or production deployment",
+  "real_provider": true,
+  "backend_tests": 99,
+  "frontend_tests": 7,
+  "render_checks": 14,
+  "desktop_width": 1440,
+  "mobile_width": 390,
+  "real_text_results": 6,
+  "real_image_results": 1,
+  "content": {
+    "reserved": 250,
+    "succeeded": 29,
+    "failed": 1,
+    "refunded": 8,
+    "retained": 242
+  },
+  "qa_balance": 9038,
+  "balance_matches_ledger": true,
+  "network_reload_replay_no_provider_call": true,
+  "image_double_click_one_request": true,
+  "content_replay_no_provider_call": true,
+  "restart_completed_items_preserved": true,
+  "old_open_survey_not_refunded_by_age": true,
+  "migration_replay_preserved_nine_tables": true,
+  "limitations": [
+    "MAX/Telegram installation disabled; applied transition prepared explicitly in QA DB",
+    "Production support/DB/provider account unavailable; current customer complaint not diagnosed",
+    "One real content item failed; 29 paid nonempty posts retained, failed item refunded",
+    "Mock provider error matrix belongs to backend tests; real provider evidence is reported separately"
+  ],
+  "cleanup": {
+    "qa_runtime_stopped": true,
+    "qa_nginx_endpoint_removed": true,
+    "original_site_not_replaced": true,
+    "db_and_uploads_retained_privately": true,
+    "qa_db_snapshot_sha256": "fe1b1489dfc86aea7de3c8f31ca7eccbbd6757e3a1fc093c307d2e754eeb0dc7",
+    "snapshot_directory": "/home/project/.private/ai-token-acceptance-20261017"
+  }
+}

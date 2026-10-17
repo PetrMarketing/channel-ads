@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { aiRequestKey, finishAiRequest } from '../services/aiRequest';
+import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { useToast } from './Toast';
 import { useChannels } from '../contexts/ChannelContext';
@@ -19,6 +21,8 @@ const SpeechRec = typeof window !== 'undefined'
  *  3 экрана: ввод запроса → подтверждение плана → результат. */
 export default function AiAssistantWidget() {
   const { showToast } = useToast();
+  const { refreshUser } = useAuth();
+  const parsingRef = useRef(false);
   const { currentChannel } = useChannels();
   const tc = currentChannel?.tracking_code;
   const [open, setOpen] = useState(false);
@@ -28,10 +32,12 @@ export default function AiAssistantWidget() {
   const [submitting, setSubmitting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const confirmingRef = useRef(false);
   const pollRef = useRef(null);
   const recRef = useRef(null);
 
   const reset = () => {
+    try { sessionStorage.removeItem(`ai-assistant-task:${tc}`); } catch {}
     setStage('input'); setQuery(''); setTask(null); setSubmitting(false); setBusy(false);
     stopListening();
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
@@ -83,49 +89,79 @@ export default function AiAssistantWidget() {
   };
 
   const submit = async () => {
-    if (!query.trim()) return;
+    if (!query.trim() || parsingRef.current) return;
+    parsingRef.current = true;
+    const scope = `assistant:${tc}`;
+    const body = { query: query.trim(), tracking_code: tc };
     setSubmitting(true);
     try {
-      const d = await api.post('/ai-assistant/parse', { query: query.trim(), tracking_code: tc });
+      const d = await api.post('/ai-assistant/parse', body, { headers: { 'Idempotency-Key': aiRequestKey(scope, body) } });
+      finishAiRequest(scope);
       if (d?.success) {
+        try { sessionStorage.setItem(`ai-assistant-task:${tc}`, String(d.task_id)); } catch {}
         setTask(d);
         setStage('review');
       }
     } catch (e) {
+      finishAiRequest(scope, e);
       showToast(e.message || 'Ошибка распознавания', 'error');
     } finally {
+      parsingRef.current = false;
       setSubmitting(false);
+      await refreshUser();
     }
   };
 
   const confirm = async () => {
-    if (!task?.task_id) return;
+    if (!task?.task_id || confirmingRef.current) return;
+    confirmingRef.current = true;
     setBusy(true);
     try {
       const d = await api.post(`/ai-assistant/${task.task_id}/confirm`);
-      if (d?.success) {
-        setStage('executing');
-        pollRef.current = setInterval(async () => {
-          try {
-            const t = await api.get(`/ai-assistant/${task.task_id}`);
-            if (t?.success && t.task) {
-              const s = t.task.status;
-              if (s === 'done' || s === 'failed' || s === 'cancelled') {
-                setTask(prev => ({ ...prev, finalTask: t.task }));
-                setStage('done');
-                clearInterval(pollRef.current); pollRef.current = null;
-              }
-            }
-          } catch {}
-        }, 1500);
-      }
+      if (d?.success) { setStage('executing'); await refreshUser(); }
     } catch (e) {
+      // Confirmation can commit even when its response is lost. Poll the saved task.
+      if (!e.status || e.outcomeUnknown || e.status === 409) setStage('executing');
       showToast(e.message || 'Ошибка', 'error');
-      setBusy(false);
-    }
+    } finally { confirmingRef.current = false; setBusy(false); }
   };
 
-  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setTask(null); setStage('input');
+    let id;
+    try { id = sessionStorage.getItem(`ai-assistant-task:${tc}`); } catch {}
+    if (id) api.get(`/ai-assistant/${id}`).then(d => {
+      if (cancelled || !d?.task) return;
+      const t = d.task;
+      const plan = typeof t.plan_json === 'string' ? JSON.parse(t.plan_json) : t.plan_json || {};
+      const steps = plan.steps || [];
+      const finalTask = { ...t, steps_results: typeof t.steps_results === 'string' ? JSON.parse(t.steps_results) : t.steps_results || [] };
+      setTask({ task_id: t.id, summary: t.confirm_summary, steps,
+        total_estimated_tokens: steps.reduce((sum, step) => sum + (step.est_tokens || 0), 0), finalTask });
+      setStage(t.status === 'executing' ? 'executing' : ['done', 'failed', 'cancelled'].includes(t.status) ? 'done' : 'review');
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [tc]);
+
+  useEffect(() => {
+    if (stage !== 'executing' || !task?.task_id) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const d = await api.get(`/ai-assistant/${task.task_id}`);
+        if (cancelled || !d?.task) return;
+        const t = d.task;
+        if (['done', 'failed', 'cancelled'].includes(t.status)) {
+          const results = typeof t.steps_results === 'string' ? JSON.parse(t.steps_results) : t.steps_results || [];
+          setTask(prev => ({ ...prev, finalTask: { ...t, steps_results: results } }));
+          setStage('done'); await refreshUser();
+        } else if (['parsed', 'awaiting_answers'].includes(t.status)) setStage('review');
+      } catch {}
+    };
+    tick(); pollRef.current = setInterval(tick, 1500);
+    return () => { cancelled = true; clearInterval(pollRef.current); pollRef.current = null; };
+  }, [stage, task?.task_id, refreshUser]);
 
   // На странице /ai-assistant виджет не показываем — там полная версия
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/ai-assistant')) {

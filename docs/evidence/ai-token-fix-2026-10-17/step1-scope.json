@@ -1,0 +1,110 @@
+{
+  "branch": "fix/ai-token-accounting",
+  "base_head": "fed34662a0356bc4f364a219705f6a6b07ff94fa",
+  "tracked_diff_files": [
+    "backend-python/app/database.py",
+    "backend-python/app/main.py",
+    "backend-python/app/routes/admin.py",
+    "backend-python/app/routes/ai_assistant.py",
+    "backend-python/app/routes/ai_content.py",
+    "backend-python/app/routes/ai_design.py",
+    "backend-python/app/routes/ai_design_lm.py",
+    "backend-python/app/routes/ai_landings.py",
+    "backend-python/app/routes/ai_post.py",
+    "backend-python/app/routes/billing.py",
+    "backend-python/app/routes/payment_webhooks.py",
+    "backend-python/app/services/ai_assistant.py",
+    "backend-python/app/services/ai_gateway.py",
+    "backend-python/app/services/ai_openrouter.py",
+    "backend-python/app/services/season_rotator.py",
+    "frontend-react/src/components/AiAssistantWidget.jsx",
+    "frontend-react/src/components/AiPostGenModal.jsx",
+    "frontend-react/src/pages/AiDesignPage.jsx",
+    "frontend-react/src/pages/AiLandingPage.jsx",
+    "frontend-react/src/pages/AiTokensPage.jsx",
+    "frontend-react/src/pages/admin/AdminUserProfilePage.jsx",
+    "frontend-react/src/pages/content/AiContentTab.jsx",
+    "frontend-react/src/services/adminApi.js",
+    "frontend-react/src/services/api.js"
+  ],
+  "new_fix_files": [
+    "backend-python/app/services/ai_content_jobs.py",
+    "backend-python/app/services/ai_tokens.py",
+    "backend-python/migrations/118_ai_token_operations.sql",
+    "backend-python/scripts/reconcile_ai_tokens.py",
+    "backend-python/tests/test_ai_provider_results.py",
+    "backend-python/tests/test_ai_token_accounting.py",
+    "frontend-react/src/services/aiRequest.js",
+    "frontend-react/src/services/aiRequest.test.mjs",
+    "docs/ai-token-fix-progress-2026-10-17.md"
+  ],
+  "sha256": {
+    "backend-python/app/database.py": "b771e7f0d2c73ca60e7c9cf0992825fa7ee8c470cd259b2b642aa2eae262d575",
+    "backend-python/app/main.py": "94c12ca02a4c4fe5264a0964921e6803269b5c00a23cf6d58af0aa2c9585ff62",
+    "backend-python/app/routes/admin.py": "560c91cc9f631c0f45788a5c2f43e2f65fdd3a584f225579b08e3c916c452637",
+    "backend-python/app/routes/ai_assistant.py": "9b0444c31bea4af8e8bc08aeb7ea58742278cb83fb93b76cf3ad03f892c5017e",
+    "backend-python/app/routes/ai_content.py": "28dc15bba95bad8de92a45cdcfe5c8704083a82c151e41897e1b2a00bfafb57e",
+    "backend-python/app/routes/ai_design.py": "2004a751f8be1ff68f88bef04feaac65cf9fa895738fd668d7c3c7ed8ff72209",
+    "backend-python/app/routes/ai_design_lm.py": "213a3a84418333a489e818cda3c031ecbd6a9e43c58498c7f202ccf9ce034bf4",
+    "backend-python/app/routes/ai_landings.py": "cc0ca7862377edfa2603ec8bf35863dcdb9a695d970648185c1c37cd0baf1e0f",
+    "backend-python/app/routes/ai_post.py": "cbda4df6eaa1f2537baf2e7cd376ad7dd2275ae4c6463ef37dd66b1f39ea58f3",
+    "backend-python/app/routes/billing.py": "351a21f03b432b7474f7699c2e4ab5b82de247a29098739d01c9e10565a1f3da",
+    "backend-python/app/routes/payment_webhooks.py": "af779a4bd4a158e415183ca61e8e6c848858fde007de42f620935fb7318c82dc",
+    "backend-python/app/services/ai_assistant.py": "17717bea2104d7c6b1ed4865af0ae67da2f4c9f97568c0ab583afd387bc6ca9f",
+    "backend-python/app/services/ai_gateway.py": "b0d9aa7323ba2e06b6d0d976b7fb5c50b01083e4f5b7b23d7670aa5e706b1bab",
+    "backend-python/app/services/ai_openrouter.py": "4a56aefc8036eb09d19080b8815f2b1c60f8162f930f61f5db4f9e6db6a37349",
+    "backend-python/app/services/season_rotator.py": "0a000ca3d4297aa238b99423109153af5254711aacd33dfe88c8b0d0a9bbeb5c",
+    "frontend-react/src/components/AiAssistantWidget.jsx": "758dedf4e720d71b94dc06c3479ca892fea85dae4eaaa4e98750ed05f58817fd",
+    "frontend-react/src/components/AiPostGenModal.jsx": "cb05d1036695b7da003b181a1440f6836060cc8214dda8baf301fc4a6d029e4c",
+    "frontend-react/src/pages/AiDesignPage.jsx": "3f9067f1507f66f2247d6ed8be05fcdc6a7f6c5dc2c02f74e341b5cc3f9cae00",
+    "frontend-react/src/pages/AiLandingPage.jsx": "9ae91a82a1d047e21949ba0987d3642eb0f4624f4dee065a3757cb43faab0115",
+    "frontend-react/src/pages/AiTokensPage.jsx": "dc910a774ce8d1f782808628ec68e3f2ba5ad9365512409ee120b5271e6e873b",
+    "frontend-react/src/pages/admin/AdminUserProfilePage.jsx": "77d1f5836f56d37499b79615982f4e4db22738c191d7c1364ef1f4e53fff7058",
+    "frontend-react/src/pages/content/AiContentTab.jsx": "c2e1333df5850e11080aca4930130d0f50611a04c4f380cde00652c6f5723494",
+    "frontend-react/src/services/adminApi.js": "10477f6211306522630d2b2654db50f72bde2cc4a1a2e8d0032bbd2da33c5dfc",
+    "frontend-react/src/services/api.js": "15296fc77045b02ce8892973631da549b1711fda9a68ebb84262fb23f9820968",
+    "backend-python/app/services/ai_content_jobs.py": "70018170657b8cfae4b64eb2e763bebffa40ca1c770b47664e0f72ef60f0ad92",
+    "backend-python/app/services/ai_tokens.py": "cd263b6acb2698059b5a2f1f8b8e1f7f2d64325cbde54bfb43da3ce72ca742cd",
+    "backend-python/migrations/118_ai_token_operations.sql": "4ac0f14a9ed1ce3925f541ed4bac559a9936c31869cffc6dae9cf896c21358a4",
+    "backend-python/scripts/reconcile_ai_tokens.py": "0b1c02908b20237a4549d94ab8c3cee928f9efa220a0f6efd452cd1892b05305",
+    "backend-python/tests/test_ai_provider_results.py": "6992458f376672515555be7b58895c889b19c99c6e564d51a22a277c708b58f7",
+    "backend-python/tests/test_ai_token_accounting.py": "ceb5296c413b23e64e4f4e786087ed413d885f2a7e1161afa7f504eca8358c3d",
+    "frontend-react/src/services/aiRequest.js": "631d2d8bf8cfb049bd6b6074993be49fc5134928c0719acf330eef4bc74f264c",
+    "frontend-react/src/services/aiRequest.test.mjs": "50fffead054b076d5ae6330f80121df54e8adec7b76564461463f2402aa8ba6c",
+    "docs/ai-token-fix-progress-2026-10-17.md": "c23480381b18524c8a1f5b2f944184fecc02a2a039f8937c13911472ca8a8544"
+  },
+  "unchanged_or_absent_deferred_paths": [
+    "backend-python/app/routes/ai_agent.py",
+    "backend-python/app/routes/ai_office.py",
+    "backend-python/app/routes/max_webhook.py",
+    "backend-python/app/services/agent_coordinator.py",
+    "backend-python/app/routes/builder_ai.py"
+  ],
+  "local_untracked_excluded_from_commit": [
+    "backend-python/uploads/MAX_Marketing_KB_Q_A.md",
+    "backend-python/uploads/welcome_intro.mp4",
+    "frontend-react/node_modules"
+  ],
+  "direct_balance_writes": {
+    "in_scope": [
+      "app/services/ai_tokens.py",
+      "app/routes/billing.py:fulfill_ai_tokens"
+    ],
+    "deferred_unchanged": [
+      "app/routes/ai_agent.py"
+    ]
+  },
+  "validation": {
+    "backend_tests": 93,
+    "frontend_idempotency_tests": 2,
+    "openapi_paths": 489,
+    "compileall": true,
+    "diff_check": true,
+    "test_db": "isolated PostgreSQL at 127.0.0.1:55437; fresh schema per test",
+    "real_process_death": true,
+    "provider_and_messenger": "mocked",
+    "production_changed": false,
+    "client_balance_changes": false,
+    "commit_push_deploy": false
+  }
+}

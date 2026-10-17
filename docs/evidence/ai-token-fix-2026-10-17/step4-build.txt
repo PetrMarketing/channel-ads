@@ -1,0 +1,24 @@
+
+> channel-ads-frontend@1.0.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+
+/office-assets/office-bg.png referenced in /office-assets/office-bg.png didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+/office-assets/agent-sprites.png referenced in /office-assets/agent-sprites.png didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+/office-assets/agent-animation-atlas-v3.png referenced in /office-assets/agent-animation-atlas-v3.png didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 172 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     5.44 kB │ gzip:   1.96 kB
+dist/assets/index-CCrbiBwL.css    101.33 kB │ gzip:  19.59 kB
+dist/assets/index-C2UAPEqk.js   1,513.90 kB │ gzip: 390.44 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 3.30s

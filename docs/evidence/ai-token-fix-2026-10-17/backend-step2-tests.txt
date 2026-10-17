@@ -1,0 +1,209 @@
+test_consumer_error_does_not_start_backup (test_ai_gateway.GatewayTests) ... ok
+test_empty_balance_falls_back_and_refill_restores_primary (test_ai_gateway.GatewayTests) ... AI primary balance exhausted status=402; using OpenRouter
+ok
+test_image_and_tools_payloads_are_preserved (test_ai_gateway.GatewayTests) ... ok
+test_permanent_errors_do_not_spend_on_backup (test_ai_gateway.GatewayTests) ... AI primary rejected request status=400 model=gpt-5.4-mini
+AI primary rejected request status=401 model=gpt-5.4-mini
+AI primary rejected request status=403 model=gpt-5.4-mini
+AI primary rejected request status=404 model=gpt-5.4-mini
+ok
+test_primary_success_has_no_backup_and_correct_credentials (test_ai_gateway.GatewayTests) ... ok
+test_transient_failure_retains_backup_model_credentials_proxy (test_ai_gateway.GatewayTests) ... AI primary unavailable status=503; using OpenRouter
+AI primary unavailable status=429; using OpenRouter
+AI primary network failure; using OpenRouter
+AI primary invalid response; using OpenRouter
+ok
+test_access_denial_never_retries_model_or_changes_image_prompt (test_ai_provider_results.ProviderResultTests) ... ok
+test_backup_timeout_is_bounded_and_human_readable (test_ai_provider_results.ProviderResultTests) ... ok
+test_credit_and_rate_limit_http_errors_do_not_fan_out_models (test_ai_provider_results.ProviderResultTests) ... ok
+test_credit_error_in_success_http_response_stops_fallback (test_ai_provider_results.ProviderResultTests) ... ok
+test_image_reference_handles_malformed_parts (test_ai_provider_results.ProviderResultTests) ... ok
+test_malformed_json_and_shapes_are_controlled_errors_for_all_providers (test_ai_provider_results.ProviderResultTests) ... ok
+test_prose_and_corrupt_images_never_saved (test_ai_provider_results.ProviderResultTests) ... ok
+test_reasoning_and_refusal_are_not_deliverables (test_ai_provider_results.ProviderResultTests) ... ok
+test_valid_image_is_verified_and_saved (test_ai_provider_results.ProviderResultTests) ... ok
+test_admin_adjust_retries_concurrency_sign_and_audit_rollback (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_concurrent_confirmation_reserves_once (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_insufficient_balance_rolls_back_all_reservations (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_legacy_interrupted_task_never_repeats_external_work (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_parallel_workers_do_not_repeat_step (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_parse_failure_or_save_failure_refunds (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_parse_saved_and_replayed_once (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_partial_image_failure_refunds_only_image_once (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_restart_reuses_saved_first_step_and_rolls_back_interrupted_step (test_ai_token_accounting.AccountingTests) ... ok
+test_assistant_step_error_rolls_back_domain_and_refunds (test_ai_token_accounting.AccountingTests) ... ok
+test_avatar_first_does_not_complete_missing_description (test_ai_token_accounting.AccountingTests) ... ok
+test_begin_rejects_changed_payload_and_replays_same_payload (test_ai_token_accounting.AccountingTests) ... ok
+test_charge_and_domain_state_rollback_together (test_ai_token_accounting.AccountingTests) ... ok
+test_completed_result_never_refunded_by_restart (test_ai_token_accounting.AccountingTests) ... ok
+test_concurrent_and_repeated_payment_callbacks_credit_once (test_ai_token_accounting.AccountingTests) ... ok
+test_concurrent_restart_scanners_refund_once (test_ai_token_accounting.AccountingTests) ... ok
+test_content_empty_reply_and_image_timeout_refund_exactly_once (test_ai_token_accounting.AccountingTests) ... ok
+test_content_endpoint_exact_package_price_and_history_replay (test_ai_token_accounting.AccountingTests) ... ok
+test_content_image_batch_and_single_share_fence_and_balance (test_ai_token_accounting.AccountingTests) ... ok
+test_content_prompt_save_error_refund_and_retry (test_ai_token_accounting.AccountingTests) ... ok
+test_content_reserve_entire_batch_atomically (test_ai_token_accounting.AccountingTests) ... ok
+test_content_result_save_failure_rolls_back_and_refunds (test_ai_token_accounting.AccountingTests) ... ok
+test_content_single_prompt_and_image_cancellation_recover (test_ai_token_accounting.AccountingTests) ... ok
+test_content_worker_restart_replays_only_uncommitted_item (test_ai_token_accounting.AccountingTests) ... ok
+test_content_worker_success_partial_failure_replay_preserves_old_posts (test_ai_token_accounting.AccountingTests) ... ok
+test_delivered_design_regeneration_failure_keeps_session_and_payment (test_ai_token_accounting.AccountingTests) ... ok
+test_design_actual_interrupted_provider_recovers_once (test_ai_token_accounting.AccountingTests) ... ok
+test_design_invalid_description_array_is_refunded (test_ai_token_accounting.AccountingTests) ... ok
+test_design_recovery_respects_both_parallel_locks_and_keeps_partial (test_ai_token_accounting.AccountingTests) ... ok
+test_design_reload_retains_lm_result_and_unconfirmed_publication (test_ai_token_accounting.AccountingTests) ... ok
+test_design_save_failure_rolls_back_and_refunds (test_ai_token_accounting.AccountingTests) ... ok
+test_design_singleflight_rejects_duplicate_provider_call (test_ai_token_accounting.AccountingTests) ... ok
+test_design_successful_half_remains_open_after_restart (test_ai_token_accounting.AccountingTests) ... ok
+test_historical_bonus_is_not_credited_again (test_ai_token_accounting.AccountingTests) ... ok
+test_historical_reconciliation_is_readonly_and_flags_ambiguous_admin_grants (test_ai_token_accounting.AccountingTests) ... ok
+test_insufficient_balance_and_concurrent_charge (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_concurrent_creation_charge_and_delivery_once (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_edit_failure_preserves_paid_result (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_interrupted_html_refunds_but_retains_saved_spec (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_invalid_empty_refused_timeout_and_repeated_failure (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_parallel_generation_rejects_second_provider_call (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_save_failure_refunds_and_preserves_ledger (test_ai_token_accounting.AccountingTests) ... ok
+test_landing_successful_spec_waits_for_user_without_refund (test_ai_token_accounting.AccountingTests) ... ok
+test_lm_applied_to_completed_replays_install_and_cannot_refund (test_ai_token_accounting.AccountingTests) ... ok
+test_lm_install_domain_failure_is_atomic_and_retriable (test_ai_token_accounting.AccountingTests) ... ok
+test_lm_parallel_regeneration_respects_limit_and_keeps_paid_result (test_ai_token_accounting.AccountingTests) ... ok
+test_lm_publication_failure_keeps_objects_and_replay_never_resends (test_ai_token_accounting.AccountingTests) ... ok
+test_lm_refunded_session_rejected_before_provider_or_install (test_ai_token_accounting.AccountingTests) ... ok
+test_migration_reapply_preserves_paid_results_and_balances (test_ai_token_accounting.AccountingTests) ... ok
+test_parse_process_cancellation_recovers_only_its_reservation (test_ai_token_accounting.AccountingTests) ... ok
+test_payment_credit_rolls_back_on_journal_failure_then_retries (test_ai_token_accounting.AccountingTests) ... ok
+test_payment_other_product_dispatch_unchanged (test_ai_token_accounting.AccountingTests) ... ok
+test_post_empty_refused_and_timeout_return_exact_charge (test_ai_token_accounting.AccountingTests) ... ok
+test_post_history_save_failure_refunds_instead_of_hiding_error (test_ai_token_accounting.AccountingTests) ... ok
+test_post_process_cancellation_recovery_and_safe_retry (test_ai_token_accounting.AccountingTests) ... ok
+test_post_success_is_persisted_and_repeated_request_replayed (test_ai_token_accounting.AccountingTests) ... ok
+test_process_death_releases_lock_and_restart_refunds_once (test_ai_token_accounting.AccountingTests) ... ok
+test_purchase_nonfinite_invalid_amount_cannot_credit (test_ai_token_accounting.AccountingTests) ... ok
+test_recovery_does_not_refund_open_surveys_or_legacy_charges (test_ai_token_accounting.AccountingTests) ... ok
+test_recovery_journal_failure_rolls_back_and_retries (test_ai_token_accounting.AccountingTests) ... ok
+test_recovery_skips_active_calls_regardless_of_age (test_ai_token_accounting.AccountingTests) ... ok
+test_refund_is_linked_and_once_even_after_restart (test_ai_token_accounting.AccountingTests) ... ok
+test_refunded_session_cannot_reopen (test_ai_token_accounting.AccountingTests) ... ok
+test_replay_retains_original_price_after_skill_level_change (test_ai_token_accounting.AccountingTests) ... ok
+test_same_key_concurrent_retries_charge_once (test_ai_token_accounting.AccountingTests) ... ok
+test_season_award_race_and_journal_failure_are_atomic (test_ai_token_accounting.AccountingTests) ... ok
+test_session_creation_concurrent_and_replayed_after_delivery (test_ai_token_accounting.AccountingTests) ... ok
+test_signed_tinkoff_handler_repeats_once_and_rejects_tampering (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_bonus_concurrency_and_failed_journal_retry (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_missing_secret_cannot_grant_tokens (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_multichannel_payment_extends_each_and_grants_one_promo (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_order_and_provider_id_callbacks_cannot_double_credit (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_promo_consume_failure_rolls_back_credit (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_promo_failure_rolls_back_paid_and_extension (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_promo_race_and_repeat_commit_once (test_ai_token_accounting.AccountingTests) ... ok
+test_subscription_rejects_wrong_amount_terminal_and_signature (test_ai_token_accounting.AccountingTests) ... ok
+test_successful_half_cannot_reopen_refunded_session (test_ai_token_accounting.AccountingTests) ... ok
+test_successful_result_costs_once_and_cannot_be_refunded (test_ai_token_accounting.AccountingTests) ... ok
+test_terminal_design_cannot_apply_external_avatar (test_ai_token_accounting.AccountingTests) ... ok
+test_unknown_or_other_users_operation_cannot_refund (test_ai_token_accounting.AccountingTests) ... ok
+test_unverified_dispatch_and_alternate_callbacks_cannot_credit (test_ai_token_accounting.AccountingTests) ... ok
+test_wrong_amount_and_terminal_cannot_credit (test_ai_token_accounting.AccountingTests) ... ok
+
+----------------------------------------------------------------------
+Ran 97 tests in 22.196s
+
+OK
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+[AI Image] google/gemini-3.1-flash-image status=200 → trying google/gemini-3.1-flash-lite-image
+[AI Image] google/gemini-3.1-flash-image status=200 → trying google/gemini-2.5-flash-image
+[AI Image] API error code=502
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+[AI Image] google/gemini-3.1-flash-image status=200 → trying google/gemini-3.1-flash-lite-image
+[AI Image] google/gemini-3.1-flash-image status=200 → trying google/gemini-2.5-flash-image
+[AI Image] API error code=502
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+[OpenRouter] model=openai/gpt-5.4-nano status=200 no final text
+[OpenRouter] model=openai/gpt-4o-mini status=200 no final text
+[OpenRouter] model=openai/gpt-4o status=200 no final text
+[OpenRouter/messages] openai/gpt-5.4-nano empty → trying next
+[OpenRouter/messages] openai/gpt-4o-mini empty → trying next
+[OpenRouter/messages] openai/gpt-4o empty → trying next
+{"mode": "read_only_dry_run", "accounts": 2, "manual_review": 2, "balance_updates_executed": 0}
+[SeasonRotator] 🥇 1 место за test_2026: канал «test» (id=1), очков=100, +1000 ИИт, +60 дней
+[SeasonRotator] 🥇 1 место за next_2026: канал «test» (id=1), очков=100, +1000 ИИт, +60 дней
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=provider_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=provider_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CANCELED
+[Tinkoff webhook] payment found: id=1 status=paid channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] payment found: id=1 status=pending channel_id=1 months=1
+[Tinkoff webhook] received: order_id=sub_test status=CONFIRMED
+[Tinkoff webhook] INVALID TOKEN for order_id=sub_test
