@@ -2322,7 +2322,7 @@ async def process_max_update(body: dict):
                             pass
 
                 bind_user_id = None
-                inviter_id = body.get("inviter_id") or body.get("user", {}).get("user_id")
+                inviter_id = body.get("inviter_id") or (body.get("user") or {}).get("user_id")
                 if inviter_id:
                     inv_row = await fetch_one("SELECT id FROM users WHERE max_user_id = $1", str(inviter_id))
                     if inv_row:
@@ -2409,26 +2409,25 @@ async def process_max_update(body: dict):
                 chat_id_str,
             )
 
-            # Find owner: first from API owner_id, then from user who added (inviter_id)
-            bind_user_id = None
-            owner_max_user_id = None
+            # Channel events no longer include user. Query admins after the membership
+            # check, since MAX may grant admin permissions shortly after bot_added.
+            if not chat_owner_id and max_api:
+                try:
+                    chat_owner_id = await max_api.get_chat_owner_id(chat_id_str)
+                except Exception as e:
+                    print(f"[MAX Bot] Cannot resolve channel owner: {e}")
 
-            # Method 1: chat owner_id from API
-            if chat_owner_id:
-                owner_max_user_id = str(chat_owner_id)
-                owner_row = await fetch_one("SELECT id FROM users WHERE max_user_id = $1", owner_max_user_id)
+            # Legacy events may still identify the inviter. Never override a known
+            # owner just because they have not registered in the cabinet yet.
+            inviter_id = body.get("inviter_id") or (body.get("user") or {}).get("user_id")
+            owner_max_user_id = str(chat_owner_id) if chat_owner_id else None
+            bind_user_id = None
+            if chat_owner_id or inviter_id:
+                candidate = str(chat_owner_id or inviter_id)
+                owner_row = await fetch_one("SELECT id FROM users WHERE max_user_id = $1", candidate)
                 if owner_row:
                     bind_user_id = owner_row["id"]
-
-            # Method 2: inviter_id from event (user who added the bot)
-            if not bind_user_id:
-                inviter_id = body.get("inviter_id") or body.get("user", {}).get("user_id")
-                if inviter_id:
-                    inviter_max_id = str(inviter_id)
-                    inviter_row = await fetch_one("SELECT id FROM users WHERE max_user_id = $1", inviter_max_id)
-                    if inviter_row:
-                        bind_user_id = inviter_row["id"]
-                        owner_max_user_id = inviter_max_id
+                    owner_max_user_id = candidate
 
             # ВНИМАНИЕ: раньше тут был method 3 (привязка к «последнему юзеру,
             # зашедшему за 10 минут»). Это вело к ситуации, когда канал чужого
@@ -2504,10 +2503,14 @@ async def process_max_update(body: dict):
                     UPDATE channels SET is_active = $1, max_connected = 1, title = $2,
                         username = COALESCE($3, username),
                         user_id = COALESCE(user_id, $4),
+                        owner_id = CASE WHEN user_id IS NULL THEN COALESCE(owner_id, $4) ELSE owner_id END,
+                        pending_owner_max_user_id = CASE
+                            WHEN user_id IS NULL AND $4 IS NULL THEN COALESCE($7, pending_owner_max_user_id)
+                            ELSE NULL END,
                         join_link = COALESCE($6, join_link),
                         deleted_at = NULL
                     WHERE id = $5
-                """, active_status, chat_title, chat_link, bind_user_id, existing["id"], _join_link)
+                """, active_status, chat_title, chat_link, bind_user_id, existing["id"], _join_link, owner_max_user_id)
 
                 print(f"[MAX Bot] bot_added: existing channel updated, active={active_status}, bind_user={bind_user_id}, owner_max={owner_max_user_id}")
 
