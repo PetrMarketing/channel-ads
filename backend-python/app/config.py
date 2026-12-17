@@ -9,6 +9,7 @@ class Settings:
     DATABASE_SSL: bool = os.getenv("DATABASE_SSL", "false").lower() == "true"
     JWT_SECRET: str = os.getenv("JWT_SECRET", "change-me")
     TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "") or os.getenv("BOT_TOKEN", "")
+    MAX_WEBHOOK_SECRET: str = os.getenv("MAX_WEBHOOK_SECRET", "")
     MAX_BOT_TOKEN: str = os.getenv("MAX_BOT_TOKEN", "")
     BOT_USERNAME: str = os.getenv("BOT_USERNAME", "")
     MAX_BOT_USERNAME: str = os.getenv("MAX_BOT_USERNAME", "")

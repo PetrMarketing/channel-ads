@@ -1938,7 +1938,7 @@ async def _attach_comments_to_channel_post(max_api, channel: dict, message: dict
 
 # ---- Process a single MAX update ----
 
-async def process_max_update(body: dict):
+async def process_max_update(body: dict, *, trusted: bool = True):
     update_type = body.get("update_type")
     from ..services.max_api import get_max_api
     max_api = get_max_api()
@@ -2284,6 +2284,12 @@ async def process_max_update(body: dict):
             else:
                 print(f"[MAX Bot] message_callback: unknown payload: {payload}")
 
+        if update_type == "bot_admin_permissions_changed":
+            from ..services.max_channel_grants import handle_permissions
+            if trusted:
+                await handle_permissions(body, max_api)
+            return
+
         # === bot_added ===
         if update_type == "bot_added":
             raw_chat_id = body.get("chat_id") or body.get("chat", {}).get("chat_id")
@@ -2409,14 +2415,8 @@ async def process_max_update(body: dict):
                 chat_id_str,
             )
 
-            # Channel events no longer include user. Query admins after the membership
-            # check, since MAX may grant admin permissions shortly after bot_added.
-            if not chat_owner_id and max_api:
-                try:
-                    chat_owner_id = await max_api.get_chat_owner_id(chat_id_str)
-                except Exception as e:
-                    print(f"[MAX Bot] Cannot resolve channel owner: {e}")
-
+            # The channel creator in /members/admins may be a different person.
+            # When MAX omits both IDs, wait for bot_admin_permissions_changed.
             # Legacy events may still identify the inviter. Never override a known
             # owner just because they have not registered in the cabinet yet.
             inviter_id = body.get("inviter_id") or (body.get("user") or {}).get("user_id")
@@ -2533,6 +2533,14 @@ async def process_max_update(body: dict):
                         print(f"[MAX Bot] Notify owner failed (re-connect): {e}")
                 else:
                     print(f"[MAX Bot] bot_added: cannot notify — no bind_user_id or owner_max_user_id")
+
+            if trusted and type(body.get("timestamp")) is int:
+                await execute("""
+                    UPDATE channels SET max_bot_admin_state=FALSE, max_bot_event_ms=$2
+                    WHERE platform='max' AND max_chat_id=$1 AND max_connected=1
+                      AND user_id IS NULL AND owner_id IS NULL AND pending_owner_max_user_id IS NULL
+                      AND (max_bot_event_ms IS NULL OR max_bot_event_ms < $2)
+                """, chat_id_str, body["timestamp"])
 
         # === bot_removed ===
         if update_type == "bot_removed":
@@ -2749,6 +2757,11 @@ async def process_max_update(body: dict):
 async def max_webhook(request: Request):
     body = await request.json()
     update_type = body.get("update_type", "unknown")
+    secret = settings.MAX_WEBHOOK_SECRET
+    if secret and not secrets.compare_digest(request.headers.get("X-Max-Bot-Api-Secret", ""), secret):
+        raise HTTPException(status_code=403)
+    if update_type == "bot_admin_permissions_changed" and not secret:
+        raise HTTPException(status_code=403)
     print(f"[MAX Bot] Webhook received: {update_type}, body: {body}")
 
     # Log raw webhook for debugging
@@ -2761,7 +2774,7 @@ async def max_webhook(request: Request):
     except Exception as log_err:
         print(f"[MAX Bot] Failed to log webhook: {log_err}")
 
-    await process_max_update(body)
+    await process_max_update(body, trusted=bool(secret))
     return {"success": True}
 
 

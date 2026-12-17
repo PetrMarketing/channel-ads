@@ -230,14 +230,14 @@ class MaxApi:
                 break
         return members
 
-    async def get_chat_owner_id(self, chat_id: str) -> Optional[int]:
-        """Fallback when MAX omits Chat.owner_id. Ordinary admins cannot claim a channel."""
+    async def is_human_admin(self, chat_id: str, user_id: int) -> bool:
         result = await self._request("GET", f"chats/{chat_id}/members/admins", timeout_seconds=5)
-        if not result.get("success"):
-            return None
         members = (result.get("data") or {}).get("members") or []
-        return next((m["user_id"] for m in members
-                     if m.get("is_owner") is True and not m.get("is_bot") and m.get("user_id")), None)
+        return bool(result.get("success")) and any(
+            m.get("user_id") == user_id and m.get("is_bot") is False
+            and (m.get("is_admin") is True or m.get("is_owner") is True)
+            for m in members
+        )
 
     async def get_membership(self, chat_id: str) -> Dict[str, Any]:
         return await self._request("GET", f"chats/{chat_id}/members/me")
