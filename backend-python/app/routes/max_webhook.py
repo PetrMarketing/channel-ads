@@ -2701,8 +2701,8 @@ async def process_max_update(body: dict, *, trusted: bool = True):
                          visit_id, platform, attribution_status,
                          attribution_verified_at, attribution_reason)
                     VALUES ($1, NULL, $2, $3, $4, $5, 'max', $6,
-                            CASE WHEN $5::bigint IS NULL THEN NULL ELSE NOW() END,
-                            CASE WHEN $5::bigint IS NULL THEN 'no_verified_visit'
+                            CASE WHEN $5::integer IS NULL THEN NULL ELSE NOW() END,
+                            CASE WHEN $5::integer IS NULL THEN 'no_verified_visit'
                                  ELSE 'verified_max_identity' END)
                     ON CONFLICT DO NOTHING
                     RETURNING id
