@@ -230,6 +230,20 @@ class MaxApi:
                 break
         return members
 
+    async def get_channel_owner_id(self, chat_id: str) -> Optional[int]:
+        """MAX restricts this endpoint to admins. Never guess from member order."""
+        if not str(chat_id).lstrip("-").isdigit():
+            return None
+        response = await self._request("GET", f"chats/{chat_id}/members/admins", timeout_seconds=5)
+        if not response.get("success"):
+            return None
+        members = (response.get("data") or {}).get("members") or []
+        owners = [m for m in members if m.get("is_owner") is True]
+        if len(owners) != 1 or owners[0].get("is_bot") is not False:
+            return None
+        uid = owners[0].get("user_id")
+        return uid if type(uid) is int and uid > 0 else None
+
     async def is_human_admin(self, chat_id: str, user_id: int) -> bool:
         result = await self._request("GET", f"chats/{chat_id}/members/admins", timeout_seconds=5)
         members = (result.get("data") or {}).get("members") or []

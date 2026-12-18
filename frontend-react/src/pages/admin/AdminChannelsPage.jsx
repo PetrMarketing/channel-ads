@@ -133,8 +133,10 @@ export default function AdminChannelsPage() {
                   <span style={platformBadge(ch.platform)}>{ch.platform}</span>
                 </td>
                 <td style={td}>
-                  <div>{ch.owner_name || ch.owner_username || '—'}</div>
-                  {ch.owner_email && <div style={{ fontSize: 11, color: '#9ca3af' }}>{ch.owner_email}</div>}
+                  <div>{ch.owner_name || ch.owner_username || ch.owner_email ||
+                    (ch.user_id ? `Пользователь №${ch.user_id}` :
+                      ch.pending_owner_max_user_id ? `MAX ID ${ch.pending_owner_max_user_id} · ожидает входа` : '—')}</div>
+                  {ch.owner_email && (ch.owner_name || ch.owner_username) && <div style={{ fontSize: 11, color: '#9ca3af' }}>{ch.owner_email}</div>}
                 </td>
                 <td style={td}>
                   <span style={statusBadge(ch.billing_status === 'active' ? 'active' : 'closed')}>

@@ -98,13 +98,16 @@ async def lifespan(app: FastAPI):
 
     import asyncio
     from .services.ai_tokens import recovery_loop
+    from .services.max_owner_recovery import recovery_loop as recover_max_owners
+    owner_recovery_task = asyncio.create_task(recover_max_owners())
     token_recovery_task = asyncio.create_task(recovery_loop())
     print(f"Server running on port {settings.PORT}")
     yield
 
+    owner_recovery_task.cancel()
     token_recovery_task.cancel()
     try:
-        await token_recovery_task
+        await asyncio.gather(token_recovery_task, owner_recovery_task, return_exceptions=True)
     except asyncio.CancelledError:
         pass
 
